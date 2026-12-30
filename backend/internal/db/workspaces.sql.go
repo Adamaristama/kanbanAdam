@@ -9,8 +9,19 @@ import (
 	"context"
 )
 
+const countWorkspaceArchivedTasks = `-- name: CountWorkspaceArchivedTasks :one
+SELECT count(*) FROM tasks WHERE workspace_id = $1 AND archived_at IS NOT NULL
+`
+
+func (q *Queries) CountWorkspaceArchivedTasks(ctx context.Context, workspaceID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countWorkspaceArchivedTasks, workspaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWorkspaceTasks = `-- name: CountWorkspaceTasks :one
-SELECT count(*) FROM tasks WHERE workspace_id = $1
+SELECT count(*) FROM tasks WHERE workspace_id = $1 AND archived_at IS NULL
 `
 
 func (q *Queries) CountWorkspaceTasks(ctx context.Context, workspaceID int64) (int64, error) {
@@ -108,7 +119,9 @@ func (q *Queries) GetWorkspaceByNameLower(ctx context.Context, lower string) (in
 }
 
 const getWorkspaceWithCount = `-- name: GetWorkspaceWithCount :one
-SELECT w.id, w.name, count(t.id)::bigint AS task_count
+SELECT w.id, w.name,
+       count(t.id) FILTER (WHERE t.archived_at IS NULL)::bigint AS task_count,
+       count(t.id) FILTER (WHERE t.archived_at IS NOT NULL)::bigint AS archived_count
 FROM workspaces w
 LEFT JOIN tasks t ON t.workspace_id = w.id
 WHERE w.id = $1
@@ -116,20 +129,28 @@ GROUP BY w.id, w.name
 `
 
 type GetWorkspaceWithCountRow struct {
-	ID        int64
-	Name      string
-	TaskCount int64
+	ID            int64
+	Name          string
+	TaskCount     int64
+	ArchivedCount int64
 }
 
 func (q *Queries) GetWorkspaceWithCount(ctx context.Context, id int64) (GetWorkspaceWithCountRow, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceWithCount, id)
 	var i GetWorkspaceWithCountRow
-	err := row.Scan(&i.ID, &i.Name, &i.TaskCount)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TaskCount,
+		&i.ArchivedCount,
+	)
 	return i, err
 }
 
 const listWorkspaces = `-- name: ListWorkspaces :many
-SELECT w.id, w.name, count(t.id)::bigint AS task_count
+SELECT w.id, w.name,
+       count(t.id) FILTER (WHERE t.archived_at IS NULL)::bigint AS task_count,
+       count(t.id) FILTER (WHERE t.archived_at IS NOT NULL)::bigint AS archived_count
 FROM workspaces w
 LEFT JOIN tasks t ON t.workspace_id = w.id
 GROUP BY w.id, w.name
@@ -137,9 +158,10 @@ ORDER BY w.id ASC
 `
 
 type ListWorkspacesRow struct {
-	ID        int64
-	Name      string
-	TaskCount int64
+	ID            int64
+	Name          string
+	TaskCount     int64
+	ArchivedCount int64
 }
 
 func (q *Queries) ListWorkspaces(ctx context.Context) ([]ListWorkspacesRow, error) {
@@ -151,7 +173,12 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]ListWorkspacesRow, erro
 	var items []ListWorkspacesRow
 	for rows.Next() {
 		var i ListWorkspacesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.TaskCount); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.TaskCount,
+			&i.ArchivedCount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -1,5 +1,7 @@
 -- name: ListWorkspaces :many
-SELECT w.id, w.name, count(t.id)::bigint AS task_count
+SELECT w.id, w.name,
+       count(t.id) FILTER (WHERE t.archived_at IS NULL)::bigint AS task_count,
+       count(t.id) FILTER (WHERE t.archived_at IS NOT NULL)::bigint AS archived_count
 FROM workspaces w
 LEFT JOIN tasks t ON t.workspace_id = w.id
 GROUP BY w.id, w.name
@@ -11,7 +13,9 @@ FROM workspaces
 WHERE id = $1;
 
 -- name: GetWorkspaceWithCount :one
-SELECT w.id, w.name, count(t.id)::bigint AS task_count
+SELECT w.id, w.name,
+       count(t.id) FILTER (WHERE t.archived_at IS NULL)::bigint AS task_count,
+       count(t.id) FILTER (WHERE t.archived_at IS NOT NULL)::bigint AS archived_count
 FROM workspaces w
 LEFT JOIN tasks t ON t.workspace_id = w.id
 WHERE w.id = $1
@@ -48,4 +52,7 @@ DELETE FROM workspaces WHERE id = $1;
 SELECT count(*) FROM workspaces;
 
 -- name: CountWorkspaceTasks :one
-SELECT count(*) FROM tasks WHERE workspace_id = $1;
+SELECT count(*) FROM tasks WHERE workspace_id = $1 AND archived_at IS NULL;
+
+-- name: CountWorkspaceArchivedTasks :one
+SELECT count(*) FROM tasks WHERE workspace_id = $1 AND archived_at IS NOT NULL;

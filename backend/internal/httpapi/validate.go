@@ -5,17 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
-	maxTitleRunes         = 160
-	maxDescriptionRunes   = 2000
-	maxWorkspaceNameRunes = 60
+	maxTitleRunes           = 160
+	maxDescriptionRunes     = 10000
+	maxWorkspaceNameRunes   = 60
+	maxLabelNameRunes       = 40
+	maxChecklistTitleRunes  = 200
+	maxAttachmentTitleRunes = 160
+	maxAttachmentURLRunes   = 2048
+	maxActivityBodyRunes    = 2000
 )
 
 func validStatus(s string) bool {
@@ -24,6 +31,14 @@ func validStatus(s string) bool {
 
 func validPriority(s string) bool {
 	return s == "rendah" || s == "sedang" || s == "tinggi"
+}
+
+func validColorToken(s string) bool {
+	switch s {
+	case "blue", "teal", "green", "amber", "orange", "red", "purple", "slate":
+		return true
+	}
+	return false
 }
 
 func validText(s string) bool {
@@ -54,6 +69,18 @@ func validateWorkspaceName(raw string) (string, error) {
 	return name, nil
 }
 
+func validateLabelName(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("name mengandung karakter tidak valid")
+	}
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > maxLabelNameRunes {
+		return "", fmt.Errorf("name wajib 1-%d karakter", maxLabelNameRunes)
+	}
+	return name, nil
+}
+
 func validateDescription(s string) error {
 	if !validText(s) {
 		return errors.New("description mengandung karakter tidak valid")
@@ -73,6 +100,82 @@ func parseDueDate(s string) (pgtype.Date, error) {
 		return pgtype.Date{}, errors.New("due_date harus berformat YYYY-MM-DD")
 	}
 	return pgtype.Date{Time: t, Valid: true}, nil
+}
+
+func parseStartDate(s string) (pgtype.Date, error) {
+	if !validText(s) || len(s) != 10 {
+		return pgtype.Date{}, errors.New("start_date harus berformat YYYY-MM-DD")
+	}
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil || t.Format("2006-01-02") != s {
+		return pgtype.Date{}, errors.New("start_date harus berformat YYYY-MM-DD")
+	}
+	return pgtype.Date{Time: t, Valid: true}, nil
+}
+
+func validateDateRange(start, due pgtype.Date) error {
+	if start.Valid && due.Valid && start.Time.After(due.Time) {
+		return errors.New("start_date tidak boleh setelah due_date")
+	}
+	return nil
+}
+
+func validateChecklistTitle(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("title mengandung karakter tidak valid")
+	}
+	title := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(title)
+	if n < 1 || n > maxChecklistTitleRunes {
+		return "", fmt.Errorf("title wajib 1-%d karakter", maxChecklistTitleRunes)
+	}
+	return title, nil
+}
+
+func validateAttachmentTitle(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("title mengandung karakter tidak valid")
+	}
+	title := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(title) > maxAttachmentTitleRunes {
+		return "", fmt.Errorf("title maksimal %d karakter", maxAttachmentTitleRunes)
+	}
+	return title, nil
+}
+
+func validateAttachmentURL(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("url mengandung karakter tidak valid")
+	}
+	if utf8.RuneCountInString(raw) > maxAttachmentURLRunes {
+		return "", fmt.Errorf("url maksimal %d karakter", maxAttachmentURLRunes)
+	}
+	for _, r := range raw {
+		if unicode.IsSpace(r) {
+			return "", errors.New("url tidak valid")
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return "", errors.New("url tidak valid")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", errors.New("url wajib berskema http atau https")
+	}
+	return raw, nil
+}
+
+func validateActivityBody(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("body mengandung karakter tidak valid")
+	}
+	body := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(body)
+	if n < 1 || n > maxActivityBodyRunes {
+		return "", fmt.Errorf("body wajib 1-%d karakter", maxActivityBodyRunes)
+	}
+	return body, nil
 }
 
 func validatePosition(v int64) (int32, error) {

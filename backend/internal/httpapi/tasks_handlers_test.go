@@ -223,12 +223,12 @@ func TestTaskValidationAndBoundaries(t *testing.T) {
 	}
 
 	// Batas panjang deskripsi.
-	desc2000 := strings.Repeat("é", 2000)
-	if code := post(valid(map[string]any{"description": desc2000})); code != http.StatusCreated {
-		t.Errorf("description 2000 rune=%d", code)
+	desc10000 := strings.Repeat("é", 10000)
+	if code := post(valid(map[string]any{"description": desc10000})); code != http.StatusCreated {
+		t.Errorf("description 10000 rune=%d", code)
 	}
-	if code := post(valid(map[string]any{"description": desc2000 + "x"})); code != http.StatusBadRequest {
-		t.Errorf("description 2001 rune=%d", code)
+	if code := post(valid(map[string]any{"description": desc10000 + "x"})); code != http.StatusBadRequest {
+		t.Errorf("description 10001 rune=%d", code)
 	}
 
 	// Validasi due_date.

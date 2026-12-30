@@ -11,30 +11,170 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type seedChecklistItem struct {
+	Title string
+	Done  bool
+}
+
+type seedAttachment struct {
+	Title string
+	URL   string
+}
+
+type seedActivity struct {
+	Kind string
+	Body string
+}
+
 type seedTask struct {
 	Title       string
 	Description string
 	Status      string
 	Priority    string
+	StartDate   string
 	DueDate     string
 	Position    int32
+	Labels      []string
+	Checklist   []seedChecklistItem
+	Attachments []seedAttachment
+	Activities  []seedActivity
+	Archived    bool
 }
 
-// seedTasks is the fixed synthetic Indonesian dataset (8 tasks).
+type seedLabel struct {
+	Name  string
+	Color string
+}
+
+var seedLabels = []seedLabel{
+	{"Backend", "blue"},
+	{"UI/UX", "purple"},
+	{"Rilis", "teal"},
+	{"Penting", "red"},
+	{"Dokumentasi", "slate"},
+}
+
+// seedTasks is the fixed synthetic Indonesian dataset: 8 active tasks plus 1
+// archived task in Pribadi.
 var seedTasks = []seedTask{
-	{"Susun jadwal rilis mingguan", "Samakan urutan pekerjaan dan tenggat tim untuk minggu ini.", "belum", "tinggi", "2027-01-04", 10},
-	{"Rapikan catatan rapat desain", "Ringkas keputusan dan tindak lanjut dari pertemuan terakhir.", "belum", "sedang", "2027-01-06", 20},
-	{"Cek daftar belanja bulanan", "Bandingkan stok dapur dengan kebutuhan akhir bulan.", "belum", "rendah", "2027-01-08", 30},
-	{"Bayar tagihan listrik rumah", "Pastikan pembayaran selesai sebelum tanggal jatuh tempo.", "berjalan", "tinggi", "2026-12-31", 10},
-	{"Perbarui cadangan dokumen lokal", "Salin berkas penting ke drive cadangan dan cek hasilnya.", "berjalan", "sedang", "2027-01-03", 20},
-	{"Rencanakan jadwal olahraga", "Atur tiga sesi ringan untuk pekan depan.", "berjalan", "rendah", "2027-01-09", 30},
-	{"Arsipkan kuitansi bulan lalu", "Kelompokkan bukti pengeluaran dan simpan dalam satu folder.", "selesai", "sedang", "2026-12-30", 10},
-	{"Kirim ulang ringkasan proyek", "Teruskan catatan progres terbaru ke penerima yang belum menerima.", "selesai", "tinggi", "2027-01-05", 20},
+	{
+		Title:       "Susun jadwal rilis mingguan",
+		Description: "Samakan urutan pekerjaan dan tenggat tim untuk minggu ini.",
+		Status:      "belum",
+		Priority:    "tinggi",
+		StartDate:   "2026-12-29",
+		DueDate:     "2027-01-04",
+		Position:    10,
+		Labels:      []string{"Backend", "Penting"},
+		Checklist: []seedChecklistItem{
+			{"Kumpulkan agenda", true},
+			{"Tentukan pemilik tugas", true},
+			{"Cek tanggal rilis", false},
+			{"Siapkan ruang rapat", false},
+			{"Kirim ringkasan", false},
+		},
+		Attachments: []seedAttachment{
+			{"Dokumen acuan rilis", "https://example.com/jadwal-rilis"},
+		},
+		Activities: []seedActivity{
+			{"comment", "Catatan: cek ulang jadwal tim."},
+		},
+	},
+	{
+		Title:       "Rapikan catatan rapat desain",
+		Description: "Ringkas keputusan dan tindak lanjut dari pertemuan terakhir.",
+		Status:      "belum",
+		Priority:    "sedang",
+		StartDate:   "2026-12-30",
+		DueDate:     "2027-01-06",
+		Position:    20,
+		Labels:      []string{"UI/UX"},
+		Activities: []seedActivity{
+			{"comment", "Rapat desain perlu dijadwalkan ulang."},
+		},
+	},
+	{
+		Title:       "Cek daftar belanja bulanan",
+		Description: "Bandingkan stok dapur dengan kebutuhan akhir bulan.",
+		Status:      "belum",
+		Priority:    "rendah",
+		StartDate:   "2026-12-28",
+		DueDate:     "2026-12-29",
+		Position:    30,
+		Labels:      []string{"Rilis"},
+	},
+	{
+		Title:       "Bayar tagihan listrik rumah",
+		Description: "Pastikan pembayaran selesai sebelum tanggal jatuh tempo.",
+		Status:      "berjalan",
+		Priority:    "tinggi",
+		StartDate:   "2026-12-20",
+		DueDate:     "2026-12-31",
+		Position:    10,
+		Labels:      []string{"Penting", "Rilis"},
+		Activities: []seedActivity{
+			{"system", "Status diubah dari belum ke berjalan"},
+		},
+	},
+	{
+		Title:       "Perbarui cadangan dokumen lokal",
+		Description: "Salin berkas penting ke drive cadangan dan cek hasilnya.",
+		Status:      "berjalan",
+		Priority:    "sedang",
+		StartDate:   "2026-12-29",
+		DueDate:     "2027-01-03",
+		Position:    20,
+		Labels:      []string{"Dokumentasi"},
+	},
+	{
+		Title:       "Rencanakan jadwal olahraga",
+		Description: "Atur tiga sesi ringan untuk pekan depan.",
+		Status:      "berjalan",
+		Priority:    "rendah",
+		StartDate:   "2026-12-30",
+		DueDate:     "2027-01-09",
+		Position:    30,
+		Labels:      []string{"Rilis"},
+	},
+	{
+		Title:       "Arsipkan kuitansi bulan lalu",
+		Description: "Kelompokkan bukti pengeluaran dan simpan dalam satu folder.",
+		Status:      "selesai",
+		Priority:    "sedang",
+		StartDate:   "2026-12-01",
+		DueDate:     "2026-12-30",
+		Position:    10,
+		Labels:      []string{"Dokumentasi"},
+	},
+	{
+		Title:       "Kirim ulang ringkasan proyek",
+		Description: "Teruskan catatan progres terbaru ke penerima yang belum menerima.",
+		Status:      "selesai",
+		Priority:    "tinggi",
+		StartDate:   "2026-12-30",
+		DueDate:     "2027-01-05",
+		Position:    20,
+		Labels:      []string{"Backend"},
+	},
+	{
+		Title:       "Tinjau ulang arsip lama",
+		Description: "Catatan lama yang sudah tidak aktif di papan utama.",
+		Status:      "selesai",
+		Priority:    "rendah",
+		StartDate:   "2026-12-01",
+		DueDate:     "2026-12-15",
+		Position:    10,
+		Labels:      []string{"Dokumentasi"},
+		Activities: []seedActivity{
+			{"system", "Tugas diarsipkan"},
+		},
+		Archived: true,
+	},
 }
 
 // Seed ensures the default workspaces exist and inserts the fixed synthetic
-// tasks into Pribadi only when the tasks table is empty.
-// It returns the number of inserted rows (0 when skipped).
+// v1.2 dataset into Pribadi only when the tasks table is empty.
+// It returns the number of inserted tasks (0 when skipped).
 func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -52,6 +192,36 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 			return 0, fmt.Errorf("pastikan workspace default: %w", err)
 		}
 	}
+	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
+	if errors.Is(err, pgx.ErrNoRows) {
+		pribadiID, err = q.GetDefaultWorkspace(ctx)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("cari workspace tujuan seed: %w", err)
+	}
+
+	existingLabels, err := q.ListLabelsByWorkspace(ctx, pribadiID)
+	if err != nil {
+		return 0, fmt.Errorf("baca label seed: %w", err)
+	}
+	labelIDs := make(map[string]int64, len(seedLabels))
+	for _, l := range existingLabels {
+		labelIDs[l.Name] = l.ID
+	}
+	if len(existingLabels) == 0 {
+		for _, l := range seedLabels {
+			label, err := q.UpsertLabel(ctx, UpsertLabelParams{
+				WorkspaceID: pribadiID,
+				Name:        l.Name,
+				ColorToken:  l.Color,
+			})
+			if err != nil {
+				return 0, fmt.Errorf("sisip label seed %s: %w", l.Name, err)
+			}
+			labelIDs[l.Name] = label.ID
+		}
+	}
+
 	count, err := q.CountTasks(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("hitung tasks: %w", err)
@@ -63,29 +233,64 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		return 0, nil
 	}
 
-	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
-	if errors.Is(err, pgx.ErrNoRows) {
-		pribadiID, err = q.GetDefaultWorkspace(ctx)
-	}
-	if err != nil {
-		return 0, fmt.Errorf("cari workspace tujuan seed: %w", err)
-	}
 	for _, t := range seedTasks {
-		d, err := time.Parse("2006-01-02", t.DueDate)
+		startDate, err := time.Parse("2006-01-02", t.StartDate)
 		if err != nil {
-			return 0, fmt.Errorf("tanggal seed tidak valid: %w", err)
+			return 0, fmt.Errorf("start_date seed tidak valid: %w", err)
 		}
-		_, err = q.CreateTask(ctx, CreateTaskParams{
+		dueDate, err := time.Parse("2006-01-02", t.DueDate)
+		if err != nil {
+			return 0, fmt.Errorf("due_date seed tidak valid: %w", err)
+		}
+		task, err := q.CreateTask(ctx, CreateTaskParams{
 			WorkspaceID: pribadiID,
 			Title:       t.Title,
 			Description: t.Description,
 			Status:      t.Status,
 			Priority:    t.Priority,
-			DueDate:     pgtype.Date{Time: d, Valid: true},
+			StartDate:   pgtype.Date{Time: startDate, Valid: true},
+			DueDate:     pgtype.Date{Time: dueDate, Valid: true},
 			Position:    t.Position,
 		})
 		if err != nil {
 			return 0, fmt.Errorf("sisip seed: %w", err)
+		}
+		for _, labelName := range t.Labels {
+			labelID, ok := labelIDs[labelName]
+			if !ok {
+				continue
+			}
+			if err := q.AddTaskLabel(ctx, AddTaskLabelParams{TaskID: task.ID, LabelID: labelID}); err != nil {
+				return 0, fmt.Errorf("sisip label tugas seed: %w", err)
+			}
+		}
+		for _, ci := range t.Checklist {
+			item, err := q.CreateChecklistItem(ctx, CreateChecklistItemParams{TaskID: task.ID, Title: ci.Title})
+			if err != nil {
+				return 0, fmt.Errorf("sisip checklist seed: %w", err)
+			}
+			if ci.Done {
+				if _, err := q.UpdateChecklistItem(ctx, UpdateChecklistItemParams{
+					ID: item.ID, TaskID: task.ID, Title: ci.Title, IsDone: true,
+				}); err != nil {
+					return 0, fmt.Errorf("centang checklist seed: %w", err)
+				}
+			}
+		}
+		for _, a := range t.Attachments {
+			if _, err := q.CreateAttachment(ctx, CreateAttachmentParams{TaskID: task.ID, Title: a.Title, Url: a.URL}); err != nil {
+				return 0, fmt.Errorf("sisip attachment seed: %w", err)
+			}
+		}
+		for _, a := range t.Activities {
+			if _, err := q.CreateActivity(ctx, CreateActivityParams{TaskID: task.ID, Kind: a.Kind, Body: a.Body}); err != nil {
+				return 0, fmt.Errorf("sisip aktivitas seed: %w", err)
+			}
+		}
+		if t.Archived {
+			if _, err := q.ArchiveTask(ctx, task.ID); err != nil {
+				return 0, fmt.Errorf("arsipkan tugas seed: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

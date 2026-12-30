@@ -11,6 +11,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveTask = `-- name: ArchiveTask :one
+UPDATE tasks
+SET archived_at = now(),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+`
+
+func (q *Queries) ArchiveTask(ctx context.Context, id int64) (Task, error) {
+	row := q.db.QueryRow(ctx, archiveTask, id)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
+const countArchivedTasks = `-- name: CountArchivedTasks :one
+SELECT count(*) FROM tasks WHERE workspace_id = $1 AND archived_at IS NOT NULL
+`
+
+func (q *Queries) CountArchivedTasks(ctx context.Context, workspaceID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countArchivedTasks, workspaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTasks = `-- name: CountTasks :one
 SELECT count(*) FROM tasks
 `
@@ -23,9 +62,9 @@ func (q *Queries) CountTasks(ctx context.Context) (int64, error) {
 }
 
 const createTask = `-- name: CreateTask :one
-INSERT INTO tasks (workspace_id, title, description, status, priority, due_date, position)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id
+INSERT INTO tasks (workspace_id, title, description, status, priority, start_date, due_date, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
 `
 
 type CreateTaskParams struct {
@@ -34,6 +73,7 @@ type CreateTaskParams struct {
 	Description string
 	Status      string
 	Priority    string
+	StartDate   pgtype.Date
 	DueDate     pgtype.Date
 	Position    int32
 }
@@ -45,6 +85,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.Description,
 		arg.Status,
 		arg.Priority,
+		arg.StartDate,
 		arg.DueDate,
 		arg.Position,
 	)
@@ -60,6 +101,8 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -78,7 +121,7 @@ func (q *Queries) DeleteTask(ctx context.Context, id int64) (int64, error) {
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id
+SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
 FROM tasks
 WHERE id = $1
 `
@@ -97,12 +140,14 @@ func (q *Queries) GetTask(ctx context.Context, id int64) (Task, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
 
 const getTaskForUpdate = `-- name: GetTaskForUpdate :one
-SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id
+SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -122,6 +167,8 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id int64) (Task, error) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -130,12 +177,23 @@ const listTasks = `-- name: ListTasks :many
 WITH params AS (
     SELECT $1::bigint AS workspace_id,
            $2::text AS q,
-           $3::text AS priority
+           $3::text AS priority,
+           $4::bigint AS label_id,
+           $5::boolean AS archived
 )
-SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.created_at, t.updated_at, t.workspace_id
+SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date, t.position,
+       t.created_at, t.updated_at, t.workspace_id, t.start_date, t.archived_at,
+       (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = t.id AND ci.is_done)::bigint AS checklist_done,
+       (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = t.id)::bigint AS checklist_total,
+       (SELECT count(*) FROM task_attachments a WHERE a.task_id = t.id)::bigint AS attachment_count,
+       (SELECT count(*) FROM task_activities ac WHERE ac.task_id = t.id AND ac.kind = 'comment')::bigint AS comment_count
 FROM tasks t, params p
 WHERE t.workspace_id = p.workspace_id
+  AND ((p.archived AND t.archived_at IS NOT NULL) OR (NOT p.archived AND t.archived_at IS NULL))
   AND (p.priority IS NULL OR t.priority = p.priority)
+  AND (p.label_id IS NULL OR EXISTS (
+      SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = p.label_id
+  ))
   AND (
       p.q IS NULL
       OR t.title ILIKE '%' || p.q || '%' ESCAPE '\'
@@ -152,17 +210,44 @@ type ListTasksParams struct {
 	WorkspaceID int64
 	Q           pgtype.Text
 	Priority    pgtype.Text
+	LabelID     pgtype.Int8
+	Archived    bool
 }
 
-func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
-	rows, err := q.db.Query(ctx, listTasks, arg.WorkspaceID, arg.Q, arg.Priority)
+type ListTasksRow struct {
+	ID              int64
+	Title           string
+	Description     string
+	Status          string
+	Priority        string
+	DueDate         pgtype.Date
+	Position        int32
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	WorkspaceID     int64
+	StartDate       pgtype.Date
+	ArchivedAt      pgtype.Timestamptz
+	ChecklistDone   int64
+	ChecklistTotal  int64
+	AttachmentCount int64
+	CommentCount    int64
+}
+
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
+	rows, err := q.db.Query(ctx, listTasks,
+		arg.WorkspaceID,
+		arg.Q,
+		arg.Priority,
+		arg.LabelID,
+		arg.Archived,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Task
+	var items []ListTasksRow
 	for rows.Next() {
-		var i Task
+		var i ListTasksRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -174,6 +259,12 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.WorkspaceID,
+			&i.StartDate,
+			&i.ArchivedAt,
+			&i.ChecklistDone,
+			&i.ChecklistTotal,
+			&i.AttachmentCount,
+			&i.CommentCount,
 		); err != nil {
 			return nil, err
 		}
@@ -185,10 +276,66 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 	return items, nil
 }
 
+const restoreTask = `-- name: RestoreTask :one
+UPDATE tasks
+SET archived_at = NULL,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+`
+
+func (q *Queries) RestoreTask(ctx context.Context, id int64) (Task, error) {
+	row := q.db.QueryRow(ctx, restoreTask, id)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
+	)
+	return i, err
+}
+
+const taskAggregates = `-- name: TaskAggregates :one
+SELECT
+    (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = $1 AND ci.is_done)::bigint AS checklist_done,
+    (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = $1)::bigint AS checklist_total,
+    (SELECT count(*) FROM task_attachments a WHERE a.task_id = $1)::bigint AS attachment_count,
+    (SELECT count(*) FROM task_activities ac WHERE ac.task_id = $1 AND ac.kind = 'comment')::bigint AS comment_count
+`
+
+type TaskAggregatesRow struct {
+	ChecklistDone   int64
+	ChecklistTotal  int64
+	AttachmentCount int64
+	CommentCount    int64
+}
+
+func (q *Queries) TaskAggregates(ctx context.Context, taskID int64) (TaskAggregatesRow, error) {
+	row := q.db.QueryRow(ctx, taskAggregates, taskID)
+	var i TaskAggregatesRow
+	err := row.Scan(
+		&i.ChecklistDone,
+		&i.ChecklistTotal,
+		&i.AttachmentCount,
+		&i.CommentCount,
+	)
+	return i, err
+}
+
 const taskCounts = `-- name: TaskCounts :one
 WITH params AS (
     SELECT $1::bigint AS workspace_id,
-           $2::text AS q
+           $2::text AS q,
+           $3::bigint AS label_id
 )
 SELECT
     count(*)::bigint AS semua,
@@ -197,6 +344,10 @@ SELECT
     count(*) FILTER (WHERE t.priority = 'rendah')::bigint AS rendah
 FROM tasks t, params p
 WHERE t.workspace_id = p.workspace_id
+  AND t.archived_at IS NULL
+  AND (p.label_id IS NULL OR EXISTS (
+      SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = p.label_id
+  ))
   AND (
       p.q IS NULL
       OR t.title ILIKE '%' || p.q || '%' ESCAPE '\'
@@ -207,6 +358,7 @@ WHERE t.workspace_id = p.workspace_id
 type TaskCountsParams struct {
 	WorkspaceID int64
 	Q           pgtype.Text
+	LabelID     pgtype.Int8
 }
 
 type TaskCountsRow struct {
@@ -217,7 +369,7 @@ type TaskCountsRow struct {
 }
 
 func (q *Queries) TaskCounts(ctx context.Context, arg TaskCountsParams) (TaskCountsRow, error) {
-	row := q.db.QueryRow(ctx, taskCounts, arg.WorkspaceID, arg.Q)
+	row := q.db.QueryRow(ctx, taskCounts, arg.WorkspaceID, arg.Q, arg.LabelID)
 	var i TaskCountsRow
 	err := row.Scan(
 		&i.Semua,
@@ -234,11 +386,12 @@ SET title = $2,
     description = $3,
     status = $4,
     priority = $5,
-    due_date = $6,
-    position = $7,
+    start_date = $6,
+    due_date = $7,
+    position = $8,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id
+RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
 `
 
 type UpdateTaskParams struct {
@@ -247,6 +400,7 @@ type UpdateTaskParams struct {
 	Description string
 	Status      string
 	Priority    string
+	StartDate   pgtype.Date
 	DueDate     pgtype.Date
 	Position    int32
 }
@@ -258,6 +412,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		arg.Description,
 		arg.Status,
 		arg.Priority,
+		arg.StartDate,
 		arg.DueDate,
 		arg.Position,
 	)
@@ -273,6 +428,8 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
 	)
 	return i, err
 }

@@ -299,8 +299,8 @@ func TestRerunMigrateSeedPreservesWorkspaceChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed 2: %v", err)
 	}
-	if n1 != 8 || n2 != 0 {
-		t.Errorf("seed ulang inserted=%d/%d want 8/0", n1, n2)
+	if n1 != 9 || n2 != 0 {
+		t.Errorf("seed ulang inserted=%d/%d want 9/0", n1, n2)
 	}
 
 	items := e.listWorkspaces(token)
@@ -314,8 +314,8 @@ func TestRerunMigrateSeedPreservesWorkspaceChanges(t *testing.T) {
 	if defaults != 0 {
 		t.Errorf("workspace default muncul kembali: %d", defaults)
 	}
-	if tasks := countRows(t, "tasks"); tasks != 8 {
-		t.Errorf("jumlah tasks=%d want=8", tasks)
+	if tasks := countRows(t, "tasks"); tasks != 9 {
+		t.Errorf("jumlah tasks=%d want=9", tasks)
 	}
 }
 
@@ -325,6 +325,7 @@ func TestMigration002IdempotentOldData(t *testing.T) {
 
 	// Turunkan skema ke keadaan pra-002 lalu isi data lama.
 	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS task_labels, task_checklist_items, task_attachments, task_activities, labels",
 		"ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_workspace_id_fkey",
 		"ALTER TABLE tasks DROP COLUMN IF EXISTS workspace_id",
 		"DROP TABLE IF EXISTS workspaces",

@@ -16,9 +16,10 @@ type workspaceRequest struct {
 }
 
 type workspaceResponse struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	TaskCount int64  `json:"task_count"`
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	TaskCount     int64  `json:"task_count"`
+	ArchivedCount int64  `json:"archived_count"`
 }
 
 func isUniqueViolation(err error) bool {
@@ -48,7 +49,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]workspaceResponse, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, workspaceResponse{ID: row.ID, Name: row.Name, TaskCount: row.TaskCount})
+		items = append(items, workspaceResponse{ID: row.ID, Name: row.Name, TaskCount: row.TaskCount, ArchivedCount: row.ArchivedCount})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -75,7 +76,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"item": workspaceResponse{ID: ws.ID, Name: ws.Name, TaskCount: 0},
+		"item": workspaceResponse{ID: ws.ID, Name: ws.Name, TaskCount: 0, ArchivedCount: 0},
 	})
 }
 
@@ -109,14 +110,20 @@ func (s *Server) handlePatchWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	taskCount, err := s.queries.CountWorkspaceTasks(r.Context(), id)
+	activeCount, err := s.queries.CountWorkspaceTasks(r.Context(), id)
 	if err != nil {
 		s.logDBError("count_workspace_tasks", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
+	archivedCount, err := s.queries.CountWorkspaceArchivedTasks(r.Context(), id)
+	if err != nil {
+		s.logDBError("count_workspace_archived_tasks", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"item": workspaceResponse{ID: ws.ID, Name: ws.Name, TaskCount: taskCount},
+		"item": workspaceResponse{ID: ws.ID, Name: ws.Name, TaskCount: activeCount, ArchivedCount: archivedCount},
 	})
 }
 
@@ -149,13 +156,19 @@ func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	taskCount, err := qtx.CountWorkspaceTasks(r.Context(), id)
+	activeCount, err := qtx.CountWorkspaceTasks(r.Context(), id)
 	if err != nil {
 		s.logDBError("count_workspace_tasks", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	if taskCount > 0 {
+	archivedCount, err := qtx.CountWorkspaceArchivedTasks(r.Context(), id)
+	if err != nil {
+		s.logDBError("count_workspace_archived_tasks", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if activeCount > 0 || archivedCount > 0 {
 		writeError(w, http.StatusConflict, "workspace masih memiliki tugas")
 		return
 	}

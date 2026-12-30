@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Label struct {
+	ID          int64
+	WorkspaceID int64
+	Name        string
+	ColorToken  string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type Session struct {
 	TokenHash []byte
 	ExpiresAt pgtype.Timestamptz
@@ -25,6 +34,39 @@ type Task struct {
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 	WorkspaceID int64
+	StartDate   pgtype.Date
+	ArchivedAt  pgtype.Timestamptz
+}
+
+type TaskActivity struct {
+	ID        int64
+	TaskID    int64
+	Kind      string
+	Body      string
+	CreatedAt pgtype.Timestamptz
+}
+
+type TaskAttachment struct {
+	ID        int64
+	TaskID    int64
+	Title     string
+	Url       string
+	CreatedAt pgtype.Timestamptz
+}
+
+type TaskChecklistItem struct {
+	ID        int64
+	TaskID    int64
+	Title     string
+	IsDone    bool
+	Position  int32
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
+type TaskLabel struct {
+	TaskID  int64
+	LabelID int64
 }
 
 type Workspace struct {

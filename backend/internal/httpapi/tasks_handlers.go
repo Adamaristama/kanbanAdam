@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -18,27 +21,77 @@ type createTaskRequest struct {
 	Description string  `json:"description"`
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
+	StartDate   *string `json:"start_date"`
 	DueDate     *string `json:"due_date"`
+	LabelIDs    []int64 `json:"label_ids"`
 }
 
 type patchTaskRequest struct {
-	Title       optional[string] `json:"title"`
-	Description optional[string] `json:"description"`
-	Status      optional[string] `json:"status"`
-	Priority    optional[string] `json:"priority"`
-	DueDate     optional[string] `json:"due_date"`
-	Position    optional[int64]  `json:"position"`
+	Title       optional[string]  `json:"title"`
+	Description optional[string]  `json:"description"`
+	Status      optional[string]  `json:"status"`
+	Priority    optional[string]  `json:"priority"`
+	StartDate   optional[string]  `json:"start_date"`
+	DueDate     optional[string]  `json:"due_date"`
+	Position    optional[int64]   `json:"position"`
+	LabelIDs    optional[[]int64] `json:"label_ids"`
+}
+
+type labelResponse struct {
+	ID          int64  `json:"id"`
+	WorkspaceID int64  `json:"workspace_id"`
+	Name        string `json:"name"`
+	ColorToken  string `json:"color_token"`
 }
 
 type taskResponse struct {
-	ID          int64   `json:"id"`
-	WorkspaceID int64   `json:"workspace_id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	Status      string  `json:"status"`
-	Priority    string  `json:"priority"`
-	DueDate     *string `json:"due_date"`
-	Position    int32   `json:"position"`
+	ID              int64           `json:"id"`
+	WorkspaceID     int64           `json:"workspace_id"`
+	Title           string          `json:"title"`
+	Description     string          `json:"description"`
+	Status          string          `json:"status"`
+	Priority        string          `json:"priority"`
+	StartDate       *string         `json:"start_date"`
+	DueDate         *string         `json:"due_date"`
+	ArchivedAt      *string         `json:"archived_at"`
+	Position        int32           `json:"position"`
+	Labels          []labelResponse `json:"labels"`
+	ChecklistDone   int64           `json:"checklist_done"`
+	ChecklistTotal  int64           `json:"checklist_total"`
+	AttachmentCount int64           `json:"attachment_count"`
+	CommentCount    int64           `json:"comment_count"`
+}
+
+type checklistResponse struct {
+	ID        int64  `json:"id"`
+	TaskID    int64  `json:"task_id"`
+	Title     string `json:"title"`
+	IsDone    bool   `json:"is_done"`
+	Position  int32  `json:"position"`
+	CreatedAt string `json:"created_at"`
+}
+
+type attachmentResponse struct {
+	ID        int64  `json:"id"`
+	TaskID    int64  `json:"task_id"`
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	CreatedAt string `json:"created_at"`
+}
+
+type activityResponse struct {
+	ID        int64  `json:"id"`
+	TaskID    int64  `json:"task_id"`
+	Kind      string `json:"kind"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+}
+
+type taskDetailResponse struct {
+	taskResponse
+	Checklist   []checklistResponse  `json:"checklist"`
+	Attachments []attachmentResponse `json:"attachments"`
+	Activities  []activityResponse   `json:"activities"`
 }
 
 type taskCountsResponse struct {
@@ -48,22 +101,161 @@ type taskCountsResponse struct {
 	Rendah int64 `json:"rendah"`
 }
 
-func toTaskResponse(t db.Task) taskResponse {
-	var due *string
-	if t.DueDate.Valid {
-		s := t.DueDate.Time.Format("2006-01-02")
-		due = &s
+func formatDate(d pgtype.Date) *string {
+	if !d.Valid {
+		return nil
+	}
+	s := d.Time.Format("2006-01-02")
+	return &s
+}
+
+func formatTimestamp(ts pgtype.Timestamptz) *string {
+	if !ts.Valid {
+		return nil
+	}
+	s := ts.Time.Format(time.RFC3339)
+	return &s
+}
+
+func toLabelResponse(l db.Label) labelResponse {
+	return labelResponse{ID: l.ID, WorkspaceID: l.WorkspaceID, Name: l.Name, ColorToken: l.ColorToken}
+}
+
+func taskRowLabels(rows []db.ListTaskLabelsRow) []labelResponse {
+	out := make([]labelResponse, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, labelResponse{ID: r.ID, WorkspaceID: r.WorkspaceID, Name: r.Name, ColorToken: r.ColorToken})
+	}
+	return out
+}
+
+func toTaskResponse(t db.Task, labels []labelResponse, done, total, attachments, comments int64) taskResponse {
+	if labels == nil {
+		labels = []labelResponse{}
 	}
 	return taskResponse{
-		ID:          t.ID,
-		WorkspaceID: t.WorkspaceID,
-		Title:       t.Title,
-		Description: t.Description,
-		Status:      t.Status,
-		Priority:    t.Priority,
-		DueDate:     due,
-		Position:    t.Position,
+		ID:              t.ID,
+		WorkspaceID:     t.WorkspaceID,
+		Title:           t.Title,
+		Description:     t.Description,
+		Status:          t.Status,
+		Priority:        t.Priority,
+		StartDate:       formatDate(t.StartDate),
+		DueDate:         formatDate(t.DueDate),
+		ArchivedAt:      formatTimestamp(t.ArchivedAt),
+		Position:        t.Position,
+		Labels:          labels,
+		ChecklistDone:   done,
+		ChecklistTotal:  total,
+		AttachmentCount: attachments,
+		CommentCount:    comments,
 	}
+}
+
+func listRowToResponse(row db.ListTasksRow, labels []labelResponse) taskResponse {
+	if labels == nil {
+		labels = []labelResponse{}
+	}
+	return taskResponse{
+		ID:              row.ID,
+		WorkspaceID:     row.WorkspaceID,
+		Title:           row.Title,
+		Description:     row.Description,
+		Status:          row.Status,
+		Priority:        row.Priority,
+		StartDate:       formatDate(row.StartDate),
+		DueDate:         formatDate(row.DueDate),
+		ArchivedAt:      formatTimestamp(row.ArchivedAt),
+		Position:        row.Position,
+		Labels:          labels,
+		ChecklistDone:   row.ChecklistDone,
+		ChecklistTotal:  row.ChecklistTotal,
+		AttachmentCount: row.AttachmentCount,
+		CommentCount:    row.CommentCount,
+	}
+}
+
+func toChecklistResponse(c db.TaskChecklistItem) checklistResponse {
+	return checklistResponse{
+		ID:        c.ID,
+		TaskID:    c.TaskID,
+		Title:     c.Title,
+		IsDone:    c.IsDone,
+		Position:  c.Position,
+		CreatedAt: c.CreatedAt.Time.Format(time.RFC3339),
+	}
+}
+
+func toAttachmentResponse(a db.TaskAttachment) attachmentResponse {
+	return attachmentResponse{
+		ID:        a.ID,
+		TaskID:    a.TaskID,
+		Title:     a.Title,
+		URL:       a.Url,
+		CreatedAt: a.CreatedAt.Time.Format(time.RFC3339),
+	}
+}
+
+func toActivityResponse(a db.TaskActivity) activityResponse {
+	return activityResponse{
+		ID:        a.ID,
+		TaskID:    a.TaskID,
+		Kind:      a.Kind,
+		Body:      a.Body,
+		CreatedAt: a.CreatedAt.Time.Format(time.RFC3339),
+	}
+}
+
+func (s *Server) taskItem(ctx context.Context, q *db.Queries, t db.Task) (taskResponse, error) {
+	agg, err := q.TaskAggregates(ctx, t.ID)
+	if err != nil {
+		return taskResponse{}, err
+	}
+	labelRows, err := q.ListTaskLabels(ctx, t.ID)
+	if err != nil {
+		return taskResponse{}, err
+	}
+	return toTaskResponse(t, taskRowLabels(labelRows), agg.ChecklistDone, agg.ChecklistTotal, agg.AttachmentCount, agg.CommentCount), nil
+}
+
+type labelValidationError struct{ msg string }
+
+func (e labelValidationError) Error() string { return e.msg }
+
+func validateTaskLabels(ctx context.Context, q *db.Queries, workspaceID int64, rawIDs []int64) ([]int64, error) {
+	ids := make([]int64, 0, len(rawIDs))
+	seen := make(map[int64]bool, len(rawIDs))
+	for _, id := range rawIDs {
+		if id <= 0 {
+			return nil, labelValidationError{msg: "label_ids tidak valid"}
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return ids, nil
+	}
+	rows, err := q.GetLabelsByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[int64]int64, len(rows))
+	for _, l := range rows {
+		found[l.ID] = l.WorkspaceID
+	}
+	for _, id := range ids {
+		ws, ok := found[id]
+		if !ok {
+			return nil, labelValidationError{msg: "label tidak ditemukan"}
+		}
+		if ws != workspaceID {
+			return nil, labelValidationError{msg: "label bukan milik workspace tugas"}
+		}
+	}
+	return ids, nil
 }
 
 // resolveWorkspace returns the requested positive workspace id (404 when
@@ -94,6 +286,16 @@ func (s *Server) resolveWorkspace(r *http.Request, raw string) (int64, int, stri
 	return id, 0, ""
 }
 
+func parseArchivedParam(raw string) (bool, bool) {
+	switch raw {
+	case "", "false":
+		return false, true
+	case "true":
+		return true, true
+	}
+	return false, false
+}
+
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	priority := r.URL.Query().Get("priority")
@@ -105,6 +307,20 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "priority tidak valid")
 		return
 	}
+	archived, ok := parseArchivedParam(r.URL.Query().Get("archived"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "archived tidak valid")
+		return
+	}
+	var labelID pgtype.Int8
+	if rawLabel := r.URL.Query().Get("label_id"); rawLabel != "" {
+		parsed, err := strconv.ParseInt(rawLabel, 10, 64)
+		if err != nil || parsed <= 0 {
+			writeError(w, http.StatusBadRequest, "label_id tidak valid")
+			return
+		}
+		labelID = pgtype.Int8{Int64: parsed, Valid: true}
+	}
 
 	workspaceID, status, msg := s.resolveWorkspace(r, r.URL.Query().Get("workspace_id"))
 	if status != 0 {
@@ -112,7 +328,11 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params := db.ListTasksParams{WorkspaceID: workspaceID}
+	params := db.ListTasksParams{
+		WorkspaceID: workspaceID,
+		Archived:    archived,
+		LabelID:     labelID,
+	}
 	var qParam pgtype.Text
 	if q != "" {
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
@@ -131,15 +351,41 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	counts, err := s.queries.TaskCounts(r.Context(), db.TaskCountsParams{
 		WorkspaceID: workspaceID,
 		Q:           qParam,
+		LabelID:     labelID,
 	})
 	if err != nil {
 		s.logDBError("task_counts", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
+	archivedCount, err := s.queries.CountArchivedTasks(r.Context(), workspaceID)
+	if err != nil {
+		s.logDBError("count_archived_tasks", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+
+	taskIDs := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		taskIDs = append(taskIDs, row.ID)
+	}
+	labelMap := make(map[int64][]labelResponse)
+	if len(taskIDs) > 0 {
+		labelRows, err := s.queries.ListTaskLabelsByTaskIDs(r.Context(), taskIDs)
+		if err != nil {
+			s.logDBError("list_task_labels_by_task_ids", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		for _, lr := range labelRows {
+			labelMap[lr.TaskID] = append(labelMap[lr.TaskID], labelResponse{
+				ID: lr.ID, WorkspaceID: lr.WorkspaceID, Name: lr.Name, ColorToken: lr.ColorToken,
+			})
+		}
+	}
 	items := make([]taskResponse, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toTaskResponse(row))
+		items = append(items, listRowToResponse(row, labelMap[row.ID]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items,
@@ -149,6 +395,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 			Sedang: counts.Sedang,
 			Rendah: counts.Rendah,
 		},
+		"archived_count": archivedCount,
 	})
 }
 
@@ -176,6 +423,14 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "priority tidak valid")
 		return
 	}
+	var startDate pgtype.Date
+	if req.StartDate != nil {
+		startDate, err = parseStartDate(*req.StartDate)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	var due pgtype.Date
 	if req.DueDate != nil {
 		due, err = parseDueDate(*req.DueDate)
@@ -183,6 +438,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if err := validateDateRange(startDate, due); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	rawWorkspace := ""
@@ -199,12 +458,34 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := s.queries.CreateTask(r.Context(), db.CreateTaskParams{
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logDBError("begin_create_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := s.queries.WithTx(tx)
+
+	labelIDs, err := validateTaskLabels(r.Context(), qtx, workspaceID, req.LabelIDs)
+	if err != nil {
+		var ve labelValidationError
+		if errors.As(err, &ve) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.logDBError("validate_task_labels", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+
+	task, err := qtx.CreateTask(r.Context(), db.CreateTaskParams{
 		WorkspaceID: workspaceID,
 		Title:       title,
 		Description: req.Description,
 		Status:      req.Status,
 		Priority:    req.Priority,
+		StartDate:   startDate,
 		DueDate:     due,
 		Position:    0,
 	})
@@ -217,12 +498,30 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"item": toTaskResponse(task)})
+	for _, labelID := range labelIDs {
+		if err := qtx.AddTaskLabel(r.Context(), db.AddTaskLabelParams{TaskID: task.ID, LabelID: labelID}); err != nil {
+			s.logDBError("add_task_label", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logDBError("commit_create_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	item, err := s.taskItem(r.Context(), s.queries, task)
+	if err != nil {
+		s.logDBError("task_item_after_create", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"item": item})
 }
 
 func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "id tidak valid")
 		return
 	}
@@ -278,6 +577,14 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var startDate pgtype.Date
+	if req.StartDate.Set && !req.StartDate.Null {
+		startDate, err = parseStartDate(req.StartDate.Value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	var due pgtype.Date
 	if req.DueDate.Set && !req.DueDate.Null {
 		due, err = parseDueDate(req.DueDate.Value)
@@ -285,6 +592,10 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if req.LabelIDs.Set && req.LabelIDs.Null {
+		writeError(w, http.StatusBadRequest, "label_ids tidak boleh null")
+		return
 	}
 
 	tx, err := s.pool.Begin(r.Context())
@@ -307,6 +618,7 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	oldStatus := task.Status
 	if req.Title.Set {
 		task.Title = title
 	}
@@ -319,6 +631,13 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 	if req.Priority.Set {
 		task.Priority = req.Priority.Value
 	}
+	if req.StartDate.Set {
+		if req.StartDate.Null {
+			task.StartDate = pgtype.Date{}
+		} else {
+			task.StartDate = startDate
+		}
+	}
 	if req.DueDate.Set {
 		if req.DueDate.Null {
 			task.DueDate = pgtype.Date{}
@@ -329,6 +648,25 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 	if req.Position.Set {
 		task.Position = position
 	}
+	if err := validateDateRange(task.StartDate, task.DueDate); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	var labelIDs []int64
+	if req.LabelIDs.Set {
+		labelIDs, err = validateTaskLabels(r.Context(), qtx, task.WorkspaceID, req.LabelIDs.Value)
+		if err != nil {
+			var ve labelValidationError
+			if errors.As(err, &ve) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			s.logDBError("validate_task_labels", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
 
 	updated, err := qtx.UpdateTask(r.Context(), db.UpdateTaskParams{
 		ID:          task.ID,
@@ -336,6 +674,7 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		Description: task.Description,
 		Status:      task.Status,
 		Priority:    task.Priority,
+		StartDate:   task.StartDate,
 		DueDate:     task.DueDate,
 		Position:    task.Position,
 	})
@@ -348,17 +687,190 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
+	if req.Status.Set && task.Status != oldStatus {
+		if _, err := qtx.CreateActivity(r.Context(), db.CreateActivityParams{
+			TaskID: task.ID,
+			Kind:   "system",
+			Body:   fmt.Sprintf("Status diubah dari %s ke %s", oldStatus, task.Status),
+		}); err != nil {
+			s.logDBError("create_status_activity", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+	if req.LabelIDs.Set {
+		if err := qtx.DeleteTaskLabelsByTask(r.Context(), task.ID); err != nil {
+			s.logDBError("delete_task_labels", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		for _, labelID := range labelIDs {
+			if err := qtx.AddTaskLabel(r.Context(), db.AddTaskLabelParams{TaskID: task.ID, LabelID: labelID}); err != nil {
+				s.logDBError("add_task_label", err)
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+		}
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		s.logDBError("commit_patch_task", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": toTaskResponse(updated)})
+	item, err := s.taskItem(r.Context(), s.queries, updated)
+	if err != nil {
+		s.logDBError("task_item_after_patch", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"item": item})
+}
+
+func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id tidak valid")
+		return
+	}
+	task, err := s.queries.GetTask(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("get_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	item, err := s.taskItem(r.Context(), s.queries, task)
+	if err != nil {
+		s.logDBError("task_item_detail", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	checklistRows, err := s.queries.ListChecklistByTask(r.Context(), id)
+	if err != nil {
+		s.logDBError("list_checklist", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	checklist := make([]checklistResponse, 0, len(checklistRows))
+	for _, c := range checklistRows {
+		checklist = append(checklist, toChecklistResponse(c))
+	}
+	attachmentRows, err := s.queries.ListAttachmentsByTask(r.Context(), id)
+	if err != nil {
+		s.logDBError("list_attachments", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	attachments := make([]attachmentResponse, 0, len(attachmentRows))
+	for _, a := range attachmentRows {
+		attachments = append(attachments, toAttachmentResponse(a))
+	}
+	activityRows, err := s.queries.ListActivitiesByTask(r.Context(), id)
+	if err != nil {
+		s.logDBError("list_activities", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	activities := make([]activityResponse, 0, len(activityRows))
+	for _, a := range activityRows {
+		activities = append(activities, toActivityResponse(a))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"item": taskDetailResponse{
+			taskResponse: item,
+			Checklist:    checklist,
+			Attachments:  attachments,
+			Activities:   activities,
+		},
+	})
+}
+
+func (s *Server) handleArchiveTask(w http.ResponseWriter, r *http.Request) {
+	s.setTaskArchived(w, r, true)
+}
+
+func (s *Server) handleRestoreTask(w http.ResponseWriter, r *http.Request) {
+	s.setTaskArchived(w, r, false)
+}
+
+func (s *Server) setTaskArchived(w http.ResponseWriter, r *http.Request, archive bool) {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id tidak valid")
+		return
+	}
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logDBError("begin_archive_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := s.queries.WithTx(tx)
+
+	existing, err := qtx.GetTaskForUpdate(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("get_task_for_update", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if (archive && existing.ArchivedAt.Valid) || (!archive && !existing.ArchivedAt.Valid) {
+		item, err := s.taskItem(r.Context(), qtx, existing)
+		if err != nil {
+			s.logDBError("task_item_archive_noop", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"item": item})
+		return
+	}
+	var task db.Task
+	var body string
+	if archive {
+		task, err = qtx.ArchiveTask(r.Context(), id)
+		body = "Tugas diarsipkan"
+	} else {
+		task, err = qtx.RestoreTask(r.Context(), id)
+		body = "Tugas dipulihkan"
+	}
+	if err != nil {
+		s.logDBError("set_task_archived", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if _, err := qtx.CreateActivity(r.Context(), db.CreateActivityParams{
+		TaskID: id,
+		Kind:   "system",
+		Body:   body,
+	}); err != nil {
+		s.logDBError("create_archive_activity", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logDBError("commit_archive_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	item, err := s.taskItem(r.Context(), s.queries, task)
+	if err != nil {
+		s.logDBError("task_item_after_archive", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"item": item})
 }
 
 func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "id tidak valid")
 		return
 	}
