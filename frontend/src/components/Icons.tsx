@@ -156,3 +156,66 @@ export function CheckIcon({ size = 18 }: IconProps) {
     </svg>
   );
 }
+
+export function LinkIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M10 13.5a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6.3" />
+      <path d="M14 10.5a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.3-1.3" />
+    </svg>
+  );
+}
+
+export function MessageIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3v-3H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z" />
+    </svg>
+  );
+}
+
+export function ChecklistIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="m8 12.5 2.5 2.5L16 9.5" />
+    </svg>
+  );
+}
+
+export function ArchiveIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5" />
+      <path d="M5.5 9v8.5A1.5 1.5 0 0 0 7 19h10a1.5 1.5 0 0 0 1.5-1.5V9" />
+      <path d="M9.5 13h5" />
+    </svg>
+  );
+}
+
+export function TagIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h5.2a2 2 0 0 1 1.4.6l7.3 7.3a2 2 0 0 1 0 2.8l-5.7 5.7a2 2 0 0 1-2.8 0L4.6 13.1a2 2 0 0 1-.6-1.4V5.5Z" />
+      <circle cx="8.5" cy="8.5" r="1" />
+    </svg>
+  );
+}
+
+export function OpenIcon({ size = 13 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M8 5h11v11" />
+      <path d="M19 5 5 19" />
+    </svg>
+  );
+}
+
+export function RestoreIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.5" />
+      <path d="M4.5 4.5v4h4" />
+    </svg>
+  );
+}

@@ -8,8 +8,10 @@ import {
   createWorkspace,
   deleteTask,
   deleteWorkspace,
+  listLabels,
   listTasks,
   listWorkspaces,
+  restoreTask,
   updateTask,
   updateWorkspace,
 } from '../lib/api';
@@ -29,9 +31,13 @@ import {
 import { useOnline } from '../hooks/useOnline';
 import { TaskCard } from './TaskCard';
 import { TaskFormDialog } from './TaskFormDialog';
+import { TaskDetailPanel } from './TaskDetailPanel';
+import { LabelManagerDialog } from './LabelManagerDialog';
+import { ArchiveView } from './ArchiveView';
 import { DeleteConfirmDialog } from './DeleteConfirmDialog';
 import { WorkspacePanel } from './WorkspacePanel';
 import {
+  ArchiveIcon,
   BoardIcon,
   BrandMarkIcon,
   CheckIcon,
@@ -44,10 +50,12 @@ import {
   PlusIcon,
   SearchEmptyIcon,
   SearchIcon,
+  TagIcon,
   TrashIcon,
 } from './Icons';
 
-type DialogState = { mode: 'create'; status: TaskStatus } | { mode: 'edit'; task: Task } | null;
+type CreateDialogState = { status: TaskStatus } | null;
+type ViewMode = 'board' | 'archive';
 
 const EMPTY_COUNTS: TaskCounts = { semua: 0, tinggi: 0, sedang: 0, rendah: 0 };
 const WS_DELETE_ERROR =
@@ -79,7 +87,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const online = useOnline();
   const [q, setQ] = useState('');
   const [priority, setPriority] = useState<'' | TaskPriority>('');
-  const [dialogState, setDialogState] = useState<DialogState>(null);
+  const [labelId, setLabelId] = useState<number | null>(null);
+  const [view, setView] = useState<ViewMode>('board');
+  const [dialogState, setDialogState] = useState<CreateDialogState>(null);
+  const [detailTaskId, setDetailTaskId] = useState<number | null>(null);
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [workspaceParam, setWorkspaceParam] = useState<string | null>(
@@ -123,19 +135,41 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       setWorkspaceParam(new URLSearchParams(window.location.search).get('workspace'));
       setQ('');
       setPriority('');
+      setLabelId(null);
+      setView('board');
       setActionMessage(null);
     };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
+  const labelsQuery = useQuery({
+    queryKey: ['labels', activeWorkspaceId],
+    queryFn: () => listLabels(activeWorkspaceId ?? 0),
+    enabled: activeWorkspaceId !== null,
+  });
+  const labels = labelsQuery.data ?? [];
+
+  useEffect(() => {
+    if (labelId === null || !labelsQuery.isSuccess) return;
+    if (!labels.some((label) => label.id === labelId)) {
+      setLabelId(null);
+    }
+  }, [labelId, labels, labelsQuery.isSuccess]);
+
   const trimmedQ = q.trim();
   const tasksQuery = useQuery({
-    queryKey: ['tasks', activeWorkspaceId, trimmedQ, priority],
-    queryFn: () => listTasks(activeWorkspaceId ?? 0, trimmedQ, priority),
-    enabled: activeWorkspaceId !== null,
+    queryKey: ['tasks', activeWorkspaceId, trimmedQ, priority, labelId],
+    queryFn: () => listTasks(activeWorkspaceId ?? 0, trimmedQ, priority, labelId, false),
+    enabled: activeWorkspaceId !== null && view === 'board',
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === activeWorkspaceId ? previousData : undefined,
+  });
+
+  const archiveQuery = useQuery({
+    queryKey: ['tasks', 'archive', activeWorkspaceId],
+    queryFn: () => listTasks(activeWorkspaceId ?? 0, '', '', null, true),
+    enabled: activeWorkspaceId !== null && view === 'archive',
   });
 
   const createMutation = useMutation({
@@ -153,6 +187,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -163,6 +198,18 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['task'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]);
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: number) => restoreTask(id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -182,12 +229,14 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     fallback404Ref.current = activeWorkspaceId;
     setQ('');
     setPriority('');
+    setLabelId(null);
     void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
   }, [tasksQuery.error, activeWorkspaceId, queryClient]);
 
   const tasksData = tasksQuery.data;
   const items = tasksData?.items ?? [];
   const serverCounts = tasksData?.counts ?? EMPTY_COUNTS;
+  const archivedCount = activeWorkspace?.archived_count ?? tasksData?.archived_count ?? 0;
 
   const grouped = useMemo(() => {
     const result: Record<TaskStatus, Task[]> = { belum: [], berjalan: [], selesai: [] };
@@ -201,13 +250,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return result;
   }, [items]);
 
-  const isFiltered = trimmedQ !== '' || priority !== '';
+  const isFiltered = trimmedQ !== '' || priority !== '' || labelId !== null;
   const mutationBusy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
   const workspaceBusy =
     createWorkspaceMutation.isPending || updateWorkspaceMutation.isPending || deleteWorkspaceMutation.isPending;
   const controlsDisabled = !online || mutationBusy;
-  const anySheetOpen = workspaceSheetOpen || filterSheetOpen;
+  const anySheetOpen =
+    workspaceSheetOpen || filterSheetOpen || labelManagerOpen || detailTaskId !== null;
   const totalTasks = activeWorkspace?.task_count ?? 0;
+  const activeLabel = labelId !== null ? labels.find((label) => label.id === labelId) ?? null : null;
 
   function filterCount(value: '' | TaskPriority): number {
     return serverCounts[value === '' ? 'semua' : value];
@@ -216,6 +267,8 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   function selectWorkspace(id: number) {
     setQ('');
     setPriority('');
+    setLabelId(null);
+    setView('board');
     setActionMessage(null);
     setWorkspaceSheetError(null);
     setWorkspaceParam(String(id));
@@ -228,7 +281,21 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   function resetFilters() {
     setQ('');
     setPriority('');
+    setLabelId(null);
     setActionMessage(null);
+  }
+
+  function openArchive() {
+    setView('archive');
+    setWorkspaceSheetOpen(false);
+    setFilterSheetOpen(false);
+    setActionMessage(null);
+  }
+
+  function openLabels() {
+    setWorkspaceSheetOpen(false);
+    setFilterSheetOpen(false);
+    setLabelManagerOpen(true);
   }
 
   async function refreshAfter404() {
@@ -241,14 +308,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
   async function handleFormSubmit(input: TaskInput) {
     try {
-      if (dialogState?.mode === 'edit') {
-        await updateMutation.mutateAsync({ id: dialogState.task.id, patch: input });
-      } else {
-        if (activeWorkspaceId === null) {
-          throw new Error('Workspace aktif belum siap.');
-        }
-        await createMutation.mutateAsync({ ...input, workspace_id: activeWorkspaceId });
+      if (activeWorkspaceId === null) {
+        throw new Error('Workspace aktif belum siap.');
       }
+      await createMutation.mutateAsync({ ...input, workspace_id: activeWorkspaceId });
       setDialogState(null);
       setActionMessage(null);
     } catch (err) {
@@ -324,6 +387,19 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     }
   }
 
+  async function handleRestore(task: Task) {
+    setActionMessage(null);
+    try {
+      await restoreMutation.mutateAsync(task.id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        await refreshAfter404();
+      } else {
+        setActionMessage(err instanceof ApiError ? err.message : 'Gagal memulihkan tugas.');
+      }
+    }
+  }
+
   async function handleDelete() {
     if (!deleteTarget) return;
     const id = deleteTarget.id;
@@ -331,9 +407,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     try {
       await deleteMutation.mutateAsync(id);
       setDeleteTarget(null);
+      if (detailTaskId === id) setDetailTaskId(null);
     } catch (err) {
       setDeleteTarget(null);
       if (err instanceof ApiError && err.status === 404) {
+        setDetailTaskId(null);
         await refreshAfter404();
       } else {
         setActionMessage(err instanceof ApiError ? err.message : 'Gagal menghapus tugas.');
@@ -341,10 +419,25 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     }
   }
 
+  function handleDetailNotFound() {
+    setDetailTaskId(null);
+    setActionMessage('Tugas sudah tidak ada. Daftar telah disegarkan.');
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+    ]);
+  }
+
   const tasksError =
     tasksQuery.error instanceof ApiError
       ? tasksQuery.error.message
       : 'Gagal memuat daftar tugas. Coba lagi.';
+  const archiveError =
+    archiveQuery.error instanceof ApiError
+      ? archiveQuery.error.message
+      : archiveQuery.error
+        ? 'Gagal memuat daftar arsip. Coba lagi.'
+        : null;
 
   function renderFilters(ariaLabel: string) {
     return (
@@ -364,9 +457,44 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     );
   }
 
+  function renderLabelFilters(ariaLabel: string, includeSemuaLabel = false, closeOnSelect = false) {
+    return (
+      <div className="label-filter-group" role="group" aria-label={ariaLabel}>
+        <button
+          type="button"
+          className="label-filter-chip"
+          aria-pressed={labelId === null}
+          onClick={() => {
+            setLabelId(null);
+            if (closeOnSelect) setFilterSheetOpen(false);
+          }}
+        >
+          {includeSemuaLabel ? 'Semua Label' : 'Semua'}
+        </button>
+        {labels.map((label) => (
+          <button
+            key={label.id}
+            type="button"
+            className="label-filter-chip"
+            data-color={label.color_token}
+            aria-pressed={labelId === label.id}
+            onClick={() => {
+              setLabelId(labelId === label.id ? null : label.id);
+              if (closeOnSelect) setFilterSheetOpen(false);
+            }}
+          >
+            <span className="label-dot" aria-hidden="true" />
+            <span>{label.name}</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   const workspacePanelProps = {
     workspaces,
     activeId: activeWorkspaceId,
+    archivedCount,
     offline: !online,
     busy: workspaceBusy,
     onSelect: (workspace: Workspace) => selectWorkspace(workspace.id),
@@ -376,6 +504,8 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       setActionMessage(null);
       setDeleteWorkspaceTarget(workspace);
     },
+    onOpenArchive: openArchive,
+    onOpenLabels: openLabels,
   };
 
   return (
@@ -396,7 +526,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <button
           type="button"
           className="btn-primary"
-          onClick={() => setDialogState({ mode: 'create', status: 'belum' })}
+          onClick={() => setDialogState({ status: 'belum' })}
           disabled={!online}
         >
           <PlusIcon size={16} />
@@ -404,6 +534,22 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         </button>
 
         <WorkspacePanel variant="desktop" {...workspacePanelProps} />
+
+        <div className="sidebar-archive-wrap">
+          <button
+            type="button"
+            className="sidebar-archive-btn"
+            aria-pressed={view === 'archive'}
+            onClick={openArchive}
+          >
+            <span className="sidebar-archive-label">
+              <ArchiveIcon size={15} />
+              <span>Arsip</span>
+            </span>
+            {' '}
+            <span className="archive-count-pill tabular-nums">({archivedCount})</span>
+          </button>
+        </div>
 
         <div className="sidebar-footer">
           <span className="session-note">
@@ -421,39 +567,52 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <header className="topbar-desktop">
           <div className="topbar-row">
             <div className="page-heading">
-              <p className="page-kicker">Papan Tugas</p>
+              <p className="page-kicker">{view === 'archive' ? 'Arsip Tugas' : 'Papan Tugas'}</p>
               <h1 className="page-title">{activeWorkspace?.name ?? 'Papan Tugas'}</h1>
             </div>
-            <span className="page-meta tabular-nums">{totalTasks} tugas</span>
-          </div>
-          <div className="toolbar" role="search">
-            <div className="search-field">
-              <label className="sr-only" htmlFor="search-desktop">
-                Cari judul atau deskripsi
-              </label>
-              <SearchIcon size={16} />
-              <input
-                id="search-desktop"
-                type="search"
-                placeholder="Cari judul atau deskripsi..."
-                autoComplete="off"
-                value={q}
-                onChange={(event) => setQ(event.target.value)}
-              />
-              {q.length > 0 && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="Hapus pencarian"
-                  onClick={() => setQ('')}
-                >
-                  ×
-                </button>
-              )}
+            <div className="topbar-actions">
+              <span className="page-meta tabular-nums">{totalTasks} tugas</span>
+              <button type="button" className="btn-secondary btn-compact" onClick={openLabels} disabled={!online}>
+                <TagIcon size={14} />
+                <span>Kelola Label</span>
+              </button>
             </div>
-            <span className="toolbar-label">Prioritas</span>
-            {renderFilters('Filter prioritas')}
           </div>
+          {view === 'board' && (
+            <div className="toolbar topbar-filters-row" role="search">
+              <div className="search-field">
+                <label className="sr-only" htmlFor="search-desktop">
+                  Cari judul atau deskripsi
+                </label>
+                <SearchIcon size={16} />
+                <input
+                  id="search-desktop"
+                  type="search"
+                  placeholder="Cari judul atau deskripsi..."
+                  autoComplete="off"
+                  value={q}
+                  onChange={(event) => setQ(event.target.value)}
+                />
+                {q.length > 0 && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    aria-label="Hapus pencarian"
+                    onClick={() => setQ('')}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <span className="toolbar-label">Prioritas</span>
+              {renderFilters('Filter prioritas')}
+              <span className="toolbar-divider" aria-hidden="true" />
+              <div className="label-filter-wrap">
+                <span className="toolbar-label">Label:</span>
+                {renderLabelFilters('Filter label')}
+              </div>
+            </div>
+          )}
         </header>
 
         <header className="mobile-header">
@@ -473,43 +632,67 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             >
               <FolderIcon size={18} />
               <span className="mobile-ws-name">{activeWorkspace?.name ?? 'Workspace'}</span>
+              <span className="mobile-ws-count tabular-nums">· {totalTasks}</span>
               <ChevronDownIcon size={14} />
             </button>
-            <span className="mobile-count tabular-nums">{totalTasks} tugas</span>
-          </div>
-          <div className="mobile-search-row">
-            <div className="search-field">
-              <label className="sr-only" htmlFor="search-mobile">
-                Cari judul atau deskripsi
-              </label>
-              <SearchIcon size={16} />
-              <input
-                id="search-mobile"
-                type="search"
-                placeholder="Cari judul atau deskripsi..."
-                autoComplete="off"
-                value={q}
-                onChange={(event) => setQ(event.target.value)}
-              />
-              {q.length > 0 && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="Hapus pencarian"
-                  onClick={() => setQ('')}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          </div>
-          {priority !== '' && (
-            <div className="mobile-filter-row">
-              <button type="button" className="mobile-filter-chip" onClick={() => setPriority('')}>
-                <span>Prioritas: {PRIORITY_LABEL[priority]}</span>
-                <span aria-hidden="true">×</span>
+            <div className="mobile-header-actions">
+              <span className="mobile-count tabular-nums">{totalTasks} tugas</span>
+              <button
+                type="button"
+                className="mobile-archive-btn"
+                aria-pressed={view === 'archive'}
+                onClick={openArchive}
+              >
+                <ArchiveIcon size={14} />
+                <span className="tabular-nums">Arsip ({archivedCount})</span>
               </button>
             </div>
+          </div>
+          {view === 'board' && (
+            <>
+              <div className="mobile-search-row">
+                <div className="search-field">
+                  <label className="sr-only" htmlFor="search-mobile">
+                    Cari judul atau deskripsi
+                  </label>
+                  <SearchIcon size={16} />
+                  <input
+                    id="search-mobile"
+                    type="search"
+                    placeholder="Cari judul atau deskripsi..."
+                    autoComplete="off"
+                    value={q}
+                    onChange={(event) => setQ(event.target.value)}
+                  />
+                  {q.length > 0 && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="Hapus pencarian"
+                      onClick={() => setQ('')}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+              {(priority !== '' || activeLabel) && (
+                <div className="mobile-filter-row mobile-active-filters">
+                  {priority !== '' && (
+                    <button type="button" className="mobile-filter-chip" onClick={() => setPriority('')}>
+                      <span>Prioritas: {PRIORITY_LABEL[priority]}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                  {activeLabel && (
+                    <button type="button" className="mobile-filter-chip" onClick={() => setLabelId(null)}>
+                      <span>Label: {activeLabel.name}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </header>
 
@@ -552,7 +735,21 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             </div>
           )}
 
-          {tasksQuery.isPending && !workspacesQuery.isError ? (
+          {view === 'archive' ? (
+            <ArchiveView
+              workspaceName={activeWorkspace?.name ?? ''}
+              tasks={archiveQuery.data?.items ?? []}
+              loading={archiveQuery.isPending}
+              error={archiveError}
+              offline={!online}
+              busy={restoreMutation.isPending || deleteMutation.isPending}
+              onBack={() => setView('board')}
+              onRetry={() => archiveQuery.refetch()}
+              onOpenDetail={(task) => setDetailTaskId(task.id)}
+              onRestore={(task) => void handleRestore(task)}
+              onDelete={(task) => setDeleteTarget(task)}
+            />
+          ) : tasksQuery.isPending && !workspacesQuery.isError ? (
             <div className="board" aria-busy="true" data-testid="board-loading">
               {STATUS_ORDER.map((status) => (
                 <section className="column" key={status} data-status={status} aria-label={`Memuat kolom ${STATUS_LABEL[status]}`}>
@@ -581,7 +778,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                     <SearchEmptyIcon size={22} />
                   </div>
                   <h2>Tidak ada tugas yang cocok</h2>
-                  <p>Coba kata kunci lain atau kembalikan filter prioritas ke Semua.</p>
+                  <p>Coba kata kunci lain atau kembalikan filter prioritas &amp; label ke Semua.</p>
                   <button type="button" className="btn-secondary" onClick={resetFilters}>
                     Reset pencarian &amp; filter
                   </button>
@@ -610,7 +807,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                           className="icon-btn"
                           aria-label={`Tambah tugas di kolom ${STATUS_LABEL[status]}`}
                           disabled={!online}
-                          onClick={() => setDialogState({ mode: 'create', status })}
+                          onClick={() => setDialogState({ status })}
                         >
                           <PlusIcon size={15} />
                         </button>
@@ -631,8 +828,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                               task={task}
                               disabled={controlsDisabled}
                               onMove={handleMove}
-                              onEdit={(item) => setDialogState({ mode: 'edit', task: item })}
-                              onDelete={(item) => setDeleteTarget(item)}
+                              onOpenDetail={(item) => setDetailTaskId(item.id)}
                             />
                           ))}
                         </div>
@@ -650,8 +846,9 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <button
           type="button"
           className="bottom-nav-item"
-          aria-current={anySheetOpen ? undefined : 'page'}
+          aria-current={!anySheetOpen && view === 'board' ? 'page' : undefined}
           onClick={() => {
+            setView('board');
             setWorkspaceSheetOpen(false);
             setFilterSheetOpen(false);
           }}
@@ -680,11 +877,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           onClick={() => {
             setWorkspaceSheetOpen(false);
             setFilterSheetOpen(false);
-            setDialogState({ mode: 'create', status: 'belum' });
+            setDialogState({ status: 'belum' });
           }}
         >
           <PlusIcon size={20} />
-          <span>+ Tambah</span>
+          <span>Tambah</span>
         </button>
         <button
           type="button"
@@ -698,7 +895,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         >
           <FilterIcon size={20} />
           <span>Filter</span>
-          {priority !== '' && <span className="bottom-nav-dot" aria-hidden="true" />}
+          {(priority !== '' || labelId !== null) && <span className="bottom-nav-dot" aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -713,16 +910,43 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
       {dialogState && (
         <TaskFormDialog
-          key={dialogState.mode === 'edit' ? `edit-${dialogState.task.id}` : `create-${dialogState.status}`}
+          key={`create-${dialogState.status}`}
           open
-          task={dialogState.mode === 'edit' ? dialogState.task : null}
-          defaultStatus={dialogState.mode === 'create' ? dialogState.status : 'belum'}
+          defaultStatus={dialogState.status}
           workspaceName={activeWorkspace?.name ?? ''}
+          labels={labels}
           offline={!online}
           onClose={() => setDialogState(null)}
           onSubmit={handleFormSubmit}
         />
       )}
+
+      <TaskDetailPanel
+        key={detailTaskId ?? 'closed'}
+        taskId={detailTaskId}
+        workspaceName={activeWorkspace?.name ?? ''}
+        labels={labels}
+        offline={!online}
+        onClose={() => setDetailTaskId(null)}
+        onNotFound={handleDetailNotFound}
+        onRequestDelete={(task) => setDeleteTarget(task)}
+        onOpenLabels={() => {
+          setDetailTaskId(null);
+          setLabelManagerOpen(true);
+        }}
+      />
+
+      <LabelManagerDialog
+        open={labelManagerOpen}
+        workspaceId={activeWorkspaceId}
+        workspaceName={activeWorkspace?.name ?? ''}
+        labels={labels}
+        offline={!online}
+        onClose={() => setLabelManagerOpen(false)}
+        onDeleted={(deletedId) => {
+          if (labelId === deletedId) setLabelId(null);
+        }}
+      />
 
       <DeleteConfirmDialog
         task={deleteTarget}
@@ -783,14 +1007,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               <div className="sheet-handle" />
             </div>
             <header className="sheet-head-simple">
-              <Dialog.Title className="sheet-title">Filter Prioritas</Dialog.Title>
+              <Dialog.Title className="sheet-title">Filter Papan</Dialog.Title>
               <div className="sheet-head-actions">
-                {priority !== '' && (
+                {(priority !== '' || labelId !== null) && (
                   <button
                     type="button"
                     className="sheet-reset-btn"
                     onClick={() => {
                       setPriority('');
+                      setLabelId(null);
                       setFilterSheetOpen(false);
                     }}
                   >
@@ -798,37 +1023,48 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   </button>
                 )}
                 <Dialog.Close asChild>
-                  <button type="button" className="sheet-close" aria-label="Tutup filter prioritas">
+                  <button type="button" className="sheet-close" aria-label="Tutup filter papan">
                     <CloseIcon size={18} />
                   </button>
                 </Dialog.Close>
               </div>
             </header>
-            <Dialog.Description className="sr-only">Pilih filter prioritas tugas.</Dialog.Description>
-            <div className="sheet-list" role="group" aria-label="Pilih filter prioritas">
-              {FILTER_ORDER.map((option) => (
-                <button
-                  key={option.value || 'semua'}
-                  type="button"
-                  className="filter-sheet-opt"
-                  aria-pressed={priority === option.value}
-                  onClick={() => {
-                    setPriority(option.value);
-                    setFilterSheetOpen(false);
-                  }}
-                >
-                  <span className="opt-left">
-                    <span className="filter-dot" data-tone={option.value || 'semua'} aria-hidden="true" />
-                    <span>{option.label}</span>
-                  </span>{' '}
-                  <span className="opt-right">
-                    <span className="opt-count tabular-nums">{filterCount(option.value)}</span>
-                    <span className="opt-check" aria-hidden="true">
-                      <CheckIcon size={16} />
+            <Dialog.Description className="sr-only">Pilih filter prioritas dan label tugas.</Dialog.Description>
+            <div className="sheet-list filter-sheet-list">
+              <p className="filter-sheet-section-label">Prioritas</p>
+              <div className="filter-sheet-priorities" role="group" aria-label="Pilih filter prioritas">
+                {FILTER_ORDER.map((option) => (
+                  <button
+                    key={option.value || 'semua'}
+                    type="button"
+                    className="filter-sheet-opt"
+                    aria-pressed={priority === option.value}
+                    onClick={() => {
+                      setPriority(option.value);
+                      setFilterSheetOpen(false);
+                    }}
+                  >
+                    <span className="opt-left">
+                      <span className="filter-dot" data-tone={option.value || 'semua'} aria-hidden="true" />
+                      <span>{option.label}</span>
+                    </span>{' '}
+                    <span className="opt-right">
+                      <span className="opt-count tabular-nums">{filterCount(option.value)}</span>
+                      <span className="opt-check" aria-hidden="true">
+                        <CheckIcon size={16} />
+                      </span>
                     </span>
-                  </span>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
+
+              <div className="sheet-divider" aria-hidden="true" />
+              <p className="filter-sheet-section-label">Label</p>
+              {renderLabelFilters('Pilih filter label', true, true)}
+              <button type="button" className="sheet-add-btn" onClick={openLabels} disabled={!online}>
+                <TagIcon size={15} />
+                <span>Kelola Label</span>
+              </button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

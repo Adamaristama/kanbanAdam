@@ -1,30 +1,96 @@
+import { AlertTriangle, Clock } from 'lucide-react';
 import { PRIORITY_LABEL, STATUS_LABEL, STATUS_ORDER, type Task, type TaskStatus } from '../lib/types';
-import { CalendarIcon, ChevronDownIcon, EditIcon, TrashIcon } from './Icons';
+import { dueBadge } from '../lib/date';
+import {
+  CalendarIcon,
+  ChecklistIcon,
+  ChevronDownIcon,
+  LinkIcon,
+  MessageIcon,
+  OpenIcon,
+} from './Icons';
 
 interface TaskCardProps {
   task: Task;
   disabled: boolean;
   onMove: (task: Task, status: TaskStatus) => void;
-  onEdit: (task: Task) => void;
-  onDelete: (task: Task) => void;
+  onOpenDetail: (task: Task) => void;
 }
 
-export function TaskCard({ task, disabled, onMove, onEdit, onDelete }: TaskCardProps) {
+function dateLabel(task: Task): string {
+  if (task.start_date && task.due_date) return `${task.start_date}–${task.due_date}`;
+  return task.due_date ?? task.start_date ?? 'Tanpa tanggal';
+}
+
+export function TaskCard({ task, disabled, onMove, onOpenDetail }: TaskCardProps) {
+  const badge = dueBadge(task);
+  const checklistFull = task.checklist_total > 0 && task.checklist_done === task.checklist_total;
+
   return (
     <article className="task-card" data-task-id={task.id}>
-      <h3 className="task-title">{task.title}</h3>
-      {task.description ? <p className="task-desc">{task.description}</p> : null}
-      <div className="task-meta">
-        <span className="priority-badge" data-priority={task.priority}>
-          <span className="badge-dot" aria-hidden="true" />
-          {PRIORITY_LABEL[task.priority]}
+      <button
+        type="button"
+        className="card-body-trigger"
+        aria-label={`Buka detail ${task.title}`}
+        onClick={() => onOpenDetail(task)}
+      >
+        {task.labels.length > 0 && (
+          <span className="card-labels">
+            {task.labels.map((label) => (
+              <span key={label.id} className="label-badge" data-color={label.color_token}>
+                <span className="label-dot" aria-hidden="true" />
+                <span>{label.name}</span>
+              </span>
+            ))}
+          </span>
+        )}
+        <span className="task-title">{task.title}</span>
+        <span className="card-meta-strip">
+          <span className="priority-badge" data-priority={task.priority}>
+            <span className="badge-dot" aria-hidden="true" />
+            {PRIORITY_LABEL[task.priority]}
+          </span>
+          <span className={`meta-pill meta-date${task.due_date || task.start_date ? '' : ' is-empty'}`}>
+            <CalendarIcon size={12} />
+            <span>{dateLabel(task)}</span>
+          </span>
+          {badge && (
+            <span
+              className="due-badge"
+              data-tone={badge === 'Terlambat' ? 'danger' : 'warning'}
+              data-urgency={badge === 'Terlambat' ? 'overdue' : 'today'}
+            >
+              {badge === 'Terlambat' ? (
+                <AlertTriangle size={12} strokeWidth={1.9} aria-hidden="true" />
+              ) : (
+                <Clock size={12} strokeWidth={1.9} aria-hidden="true" />
+              )}
+              {badge}
+            </span>
+          )}
+          {task.checklist_total > 0 && (
+            <span className={`meta-pill${checklistFull ? ' done' : ''}`}>
+              <ChecklistIcon size={12} />
+              <span className="tabular-nums">
+                {task.checklist_done}/{task.checklist_total}
+              </span>
+            </span>
+          )}
+          {task.attachment_count > 0 && (
+            <span className="meta-pill">
+              <LinkIcon size={12} />
+              <span className="tabular-nums">{task.attachment_count}</span>
+            </span>
+          )}
+          {task.comment_count > 0 && (
+            <span className="meta-pill">
+              <MessageIcon size={12} />
+              <span className="tabular-nums">{task.comment_count}</span>
+            </span>
+          )}
         </span>
-        <span className={`task-due${task.due_date ? '' : ' is-empty'}`}>
-          <CalendarIcon size={14} />
-          <span>{task.due_date ?? 'Tanpa tanggal'}</span>
-        </span>
-      </div>
-      <div className="task-actions">
+      </button>
+      <div className="task-actions card-footer">
         <label className="move-wrap">
           <span className="sr-only">Pindah status</span>
           <select
@@ -42,28 +108,15 @@ export function TaskCard({ task, disabled, onMove, onEdit, onDelete }: TaskCardP
           </select>
           <ChevronDownIcon size={12} />
         </label>
-        <div className="task-action-buttons">
-          <button
-            type="button"
-            className="card-btn"
-            aria-label={`Ubah ${task.title}`}
-            onClick={() => onEdit(task)}
-            disabled={disabled}
-          >
-            <EditIcon size={13} />
-            <span>Ubah</span>
-          </button>
-          <button
-            type="button"
-            className="card-btn danger"
-            aria-label={`Hapus ${task.title}`}
-            onClick={() => onDelete(task)}
-            disabled={disabled}
-          >
-            <TrashIcon size={13} />
-            <span>Hapus</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="card-detail-link"
+          aria-label={`Detail ${task.title}`}
+          onClick={() => onOpenDetail(task)}
+        >
+          <OpenIcon size={13} />
+          <span>Detail</span>
+        </button>
       </div>
     </article>
   );

@@ -85,16 +85,22 @@ describe('state wajib UI', () => {
     ];
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
-      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: tasks.length }] });
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+      if (url === '/api/workspaces') {
+        return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: tasks.length, archived_count: 0 }] });
+      }
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
+      if (url === '/api/tasks/1') {
+        return jsonResponse({ item: { ...tasks[0], checklist: [], attachments: [], activities: [] } });
+      }
       return jsonResponse({ error: 'not found' }, 404);
     });
 
     render(<App />);
     await screen.findByText('Tugas contoh');
 
-    await user.click(screen.getByRole('button', { name: 'Ubah Tugas contoh' }));
-    expect(await screen.findByRole('heading', { name: 'Ubah Tugas' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Detail Tugas contoh' }));
+    await screen.findByLabelText('Judul tugas');
 
     act(() => {
       setNavigatorOnline(false);
@@ -102,12 +108,12 @@ describe('state wajib UI', () => {
     });
 
     expect(await screen.findByText('Anda sedang offline. Perubahan tidak dapat dikirim.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Simpan Tugas' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(screen.getByRole('button', { name: 'Simpan Deskripsi' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hapus Permanen' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Tutup detail kartu' }));
 
     expect(screen.getByRole('button', { name: 'Tambah Tugas' })).toBeDisabled();
     expect(screen.getByLabelText('Pindah status untuk Tugas contoh')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Hapus Tugas contoh' })).toBeDisabled();
     for (const logoutButton of screen.getAllByRole('button', { name: 'Keluar' })) {
       expect(logoutButton).toBeDisabled();
     }

@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
-import type { Task } from '../lib/types';
+import type { Task, TaskDetail } from '../lib/types';
 import { countsOf, jsonResponse, mockFetch, noContentResponse, requestBody, setPath, task } from './helpers';
 
 function seedTasks(): Task[] {
@@ -15,11 +15,15 @@ function seedTasks(): Task[] {
   ];
 }
 
+function detailOf(item: Task): TaskDetail {
+  return { ...item, checklist: [], attachments: [], activities: [] };
+}
+
 function workspacesResponse(tasks: Task[]) {
   return jsonResponse({
     items: [
-      { id: 1, name: 'Pribadi', task_count: tasks.length },
-      { id: 2, name: 'Pekerjaan', task_count: 0 },
+      { id: 1, name: 'Pribadi', task_count: tasks.length, archived_count: 0 },
+      { id: 2, name: 'Pekerjaan', task_count: 0, archived_count: 0 },
     ],
   });
 }
@@ -28,9 +32,16 @@ function authAndTasks(getTasks: () => Task[]) {
   return mockFetch((url, init) => {
     if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
     if (url === '/api/workspaces') return workspacesResponse(getTasks());
+    if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
     if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
       const tasks = getTasks();
-      return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+      return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
+    }
+    const detailMatch = url.match(/^\/api\/tasks\/(\d+)$/);
+    if (detailMatch && (!init?.method || init.method === 'GET')) {
+      const target = getTasks().find((item) => item.id === Number(detailMatch[1]));
+      if (!target) return jsonResponse({ error: 'not found' }, 404);
+      return jsonResponse({ item: detailOf(target) });
     }
     return jsonResponse({ error: 'not found' }, 404);
   });
@@ -69,8 +80,9 @@ describe('papan dan CRUD tugas', () => {
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
       if (url === '/api/tasks' && init?.method === 'POST') {
         const body = requestBody(init);
@@ -81,6 +93,7 @@ describe('papan dan CRUD tugas', () => {
           description: String(body.description),
           status: body.status as Task['status'],
           priority: body.priority as Task['priority'],
+          start_date: (body.start_date as string | null) ?? null,
           due_date: (body.due_date as string | null) ?? null,
           position: 9,
         });
@@ -113,7 +126,9 @@ describe('papan dan CRUD tugas', () => {
       description: 'Detail singkat',
       status: 'berjalan',
       priority: 'tinggi',
+      start_date: null,
       due_date: '2027-01-10',
+      label_ids: [],
     });
   });
 
@@ -147,7 +162,8 @@ describe('papan dan CRUD tugas', () => {
 
       render(<App />);
       await screen.findByRole('heading', { name: 'Pribadi' });
-      await user.click(screen.getByRole('button', { name: '+ Tambah' }));
+      const nav = screen.getByRole('navigation', { name: 'Navigasi mobile' });
+      await user.click(within(nav).getByRole('button', { name: 'Tambah' }));
       expect(await screen.findByRole('dialog')).toBeInTheDocument();
       await waitFor(() => expect(screen.getByLabelText('Judul tugas')).toHaveFocus());
     } finally {
@@ -155,18 +171,24 @@ describe('papan dan CRUD tugas', () => {
     }
   });
 
-  it('mengubah tugas dan memindah kolom lewat kontrol status (PATCH)', async () => {
+  it('memindah kolom lewat select dan mengubah judul di panel detail (PATCH)', async () => {
     const user = userEvent.setup();
     const tasks = seedTasks();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
-      const patchMatch = url.match(/^\/api\/tasks\/(\d+)$/);
-      if (patchMatch && init?.method === 'PATCH') {
-        const id = Number(patchMatch[1]);
+      const taskMatch = url.match(/^\/api\/tasks\/(\d+)$/);
+      if (taskMatch && (!init?.method || init.method === 'GET')) {
+        const target = tasks.find((item) => item.id === Number(taskMatch[1]));
+        if (!target) return jsonResponse({ error: 'not found' }, 404);
+        return jsonResponse({ item: detailOf(target) });
+      }
+      if (taskMatch && init?.method === 'PATCH') {
+        const id = Number(taskMatch[1]);
         const body = requestBody(init);
         const target = tasks.find((item) => item.id === id);
         if (!target) return jsonResponse({ error: 'not found' }, 404);
@@ -193,37 +215,37 @@ describe('papan dan CRUD tugas', () => {
       expect(within(selesai).getByText('Susun rencana')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Ubah Susun rencana' }));
-    expect(await screen.findByRole('heading', { name: 'Ubah Tugas' })).toBeInTheDocument();
-    const titleInput = screen.getByLabelText('Judul tugas');
+    await user.click(screen.getByRole('button', { name: 'Detail Susun rencana' }));
+    const titleInput = await screen.findByLabelText('Judul tugas');
     await user.clear(titleInput);
     await user.type(titleInput, 'Susun rencana baru');
-    await user.click(screen.getByRole('button', { name: 'Simpan Tugas' }));
+    await user.click(screen.getByRole('button', { name: 'Simpan Judul' }));
 
     await waitFor(() => {
       const calls = fetchMock.mock.calls.filter(
         ([url, init]) => String(url) === '/api/tasks/1' && init?.method === 'PATCH'
       );
       expect(calls.length).toBeGreaterThanOrEqual(2);
-      expect(requestBody(calls[calls.length - 1]?.[1])).toMatchObject({
-        title: 'Susun rencana baru',
-        description: 'Rapat mingguan',
-        status: 'selesai',
-        priority: 'tinggi',
-        due_date: '2026-12-31',
-      });
+      expect(requestBody(calls[calls.length - 1]?.[1])).toEqual({ title: 'Susun rencana baru' });
     });
-    expect(await screen.findByText('Susun rencana baru')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Susun rencana baru')).toBeInTheDocument();
   });
 
-  it('menghapus tugas via DELETE setelah konfirmasi', async () => {
+  it('menghapus tugas permanen via panel detail setelah konfirmasi', async () => {
     const user = userEvent.setup();
     const tasks = seedTasks();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
+      }
+      const taskMatch = url.match(/^\/api\/tasks\/(\d+)$/);
+      if (taskMatch && (!init?.method || init.method === 'GET')) {
+        const target = tasks.find((item) => item.id === Number(taskMatch[1]));
+        if (!target) return jsonResponse({ error: 'not found' }, 404);
+        return jsonResponse({ item: detailOf(target) });
       }
       if (url === '/api/tasks/2' && init?.method === 'DELETE') {
         const index = tasks.findIndex((item) => item.id === 2);
@@ -236,9 +258,12 @@ describe('papan dan CRUD tugas', () => {
     render(<App />);
     await screen.findByText('Cek migrasi');
 
-    await user.click(screen.getByRole('button', { name: 'Hapus Cek migrasi' }));
-    expect(await screen.findByRole('heading', { name: 'Hapus Tugas?' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Ya, Hapus' }));
+    await user.click(screen.getByRole('button', { name: 'Detail Cek migrasi' }));
+    await screen.findByLabelText('Judul tugas');
+    await user.click(screen.getByRole('button', { name: 'Hapus Permanen' }));
+    expect(await screen.findByRole('heading', { name: 'Hapus tugas permanen?' })).toBeInTheDocument();
+    const dialog = screen.getByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Hapus Permanen' }));
 
     await waitFor(() => expect(screen.queryByText('Cek migrasi')).not.toBeInTheDocument());
     const deleteCall = fetchMock.mock.calls.find(
@@ -254,9 +279,16 @@ describe('papan dan CRUD tugas', () => {
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
-        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
+      }
+      const taskMatch = url.match(/^\/api\/tasks\/(\d+)$/);
+      if (taskMatch && (!init?.method || init.method === 'GET')) {
+        const target = tasks.find((item) => item.id === Number(taskMatch[1]));
+        if (!target) return jsonResponse({ error: 'not found' }, 404);
+        return jsonResponse({ item: detailOf(target) });
       }
       if (url === '/api/tasks/2' && init?.method === 'DELETE') {
         return jsonResponse({ error: 'not found' }, 404);
@@ -268,8 +300,11 @@ describe('papan dan CRUD tugas', () => {
     await screen.findByText('Cek migrasi');
     const before = getCount;
 
-    await user.click(screen.getByRole('button', { name: 'Hapus Cek migrasi' }));
-    await user.click(await screen.findByRole('button', { name: 'Ya, Hapus' }));
+    await user.click(screen.getByRole('button', { name: 'Detail Cek migrasi' }));
+    await screen.findByLabelText('Judul tugas');
+    await user.click(screen.getByRole('button', { name: 'Hapus Permanen' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Hapus Permanen' }));
 
     expect(await screen.findByText('Tugas sudah tidak ada. Daftar telah disegarkan.')).toBeInTheDocument();
     await waitFor(() => expect(getCount).toBeGreaterThan(before));
@@ -283,9 +318,10 @@ describe('papan dan CRUD tugas', () => {
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
+      if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
-        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
       if (url === '/api/tasks/1' && init?.method === 'PATCH') {
         return jsonResponse({ error: 'not found' }, 404);

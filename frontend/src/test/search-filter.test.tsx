@@ -56,14 +56,14 @@ describe('pencarian dan filter prioritas', () => {
     });
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=&label_id=&archived=false');
     });
 
     const topbarFilters = screen.getByRole('group', { name: 'Filter prioritas' });
     await user.click(within(topbarFilters).getByRole('button', { name: /Tinggi/ }));
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=tinggi');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=tinggi&label_id=&archived=false');
     });
     expect(await screen.findByText('Rapat tim')).toBeInTheDocument();
 
@@ -75,7 +75,7 @@ describe('pencarian dan filter prioritas', () => {
     await user.click(screen.getByRole('button', { name: 'Reset pencarian & filter' }));
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=&priority=');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=&priority=&label_id=&archived=false');
     });
     expect(within(searchRegion).getByPlaceholderText('Cari judul atau deskripsi...')).toHaveValue('');
     expect(await screen.findByText('Rapat tim')).toBeInTheDocument();

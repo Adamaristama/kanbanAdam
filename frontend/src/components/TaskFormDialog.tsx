@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ApiError } from '../lib/api';
+import { useIsMobile } from '../hooks/useIsMobile';
 import {
   PRIORITY_LABEL,
   PRIORITY_ORDER,
   STATUS_LABEL,
   STATUS_ORDER,
-  type Task,
+  type Label,
   type TaskInput,
   type TaskPriority,
   type TaskStatus,
@@ -15,55 +16,42 @@ import { CheckIcon, CloseIcon, PlusIcon } from './Icons';
 
 interface TaskFormDialogProps {
   open: boolean;
-  task: Task | null;
   defaultStatus: TaskStatus;
   workspaceName?: string;
+  labels?: Label[];
   offline: boolean;
   onClose: () => void;
   onSubmit: (input: TaskInput) => Promise<void>;
 }
 
-function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
-  );
-
-  useEffect(() => {
-    const mql = window.matchMedia('(max-width: 767px)');
-    const handleChange = () => setIsMobile(mql.matches);
-    handleChange();
-    mql.addEventListener('change', handleChange);
-    return () => mql.removeEventListener('change', handleChange);
-  }, []);
-
-  return isMobile;
-}
-
 export function TaskFormDialog({
   open,
-  task,
   defaultStatus,
   workspaceName,
+  labels = [],
   offline,
   onClose,
   onSubmit,
 }: TaskFormDialogProps) {
-  const [title, setTitle] = useState(task?.title ?? '');
-  const [description, setDescription] = useState(task?.description ?? '');
-  const [status, setStatus] = useState<TaskStatus>(task?.status ?? defaultStatus);
-  const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'sedang');
-  const [dueDate, setDueDate] = useState(task?.due_date ?? '');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [status, setStatus] = useState<TaskStatus>(defaultStatus);
+  const [priority, setPriority] = useState<TaskPriority>('sedang');
+  const [startDate, setStartDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [labelIds, setLabelIds] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const isMobile = useIsMobile();
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const isEdit = task !== null;
-  const dialogTitle = isEdit ? 'Ubah Tugas' : 'Tambah Tugas';
-
   function focusTitleInput(event: Event) {
     event.preventDefault();
     titleInputRef.current?.focus();
+  }
+
+  function toggleLabel(id: number) {
+    setLabelIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -77,8 +65,12 @@ export function TaskFormDialog({
       setError('Judul tugas maksimal 160 karakter.');
       return;
     }
-    if (description.length > 2000) {
-      setError('Deskripsi maksimal 2000 karakter.');
+    if (description.length > 10000) {
+      setError('Deskripsi maksimal 10.000 karakter.');
+      return;
+    }
+    if (startDate && dueDate && startDate > dueDate) {
+      setError('Tanggal mulai tidak boleh lebih besar dari tanggal target.');
       return;
     }
     setError(null);
@@ -89,7 +81,9 @@ export function TaskFormDialog({
         description,
         status,
         priority,
+        start_date: startDate ? startDate : null,
         due_date: dueDate ? dueDate : null,
+        label_ids: labelIds,
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan tugas. Coba lagi.');
@@ -132,6 +126,18 @@ export function TaskFormDialog({
     </select>
   );
 
+  const startInput = (
+    <input
+      className="input"
+      id={isMobile ? 'sheet-task-start' : 'task-start-date'}
+      name="start_date"
+      type="date"
+      value={startDate}
+      onChange={(event) => setStartDate(event.target.value)}
+      disabled={submitting}
+    />
+  );
+
   const dueInput = (
     <input
       className="input"
@@ -143,6 +149,27 @@ export function TaskFormDialog({
       disabled={submitting}
     />
   );
+
+  const labelPicker = labels.length > 0 ? (
+    <div className="label-picker" role="group" aria-label="Pilih label">
+      {labels.map((label) => {
+        const active = labelIds.includes(label.id);
+        return (
+          <button
+            key={label.id}
+            type="button"
+            className="label-pick-chip label-badge"
+            data-color={label.color_token}
+            aria-pressed={active}
+            onClick={() => toggleLabel(label.id)}
+            disabled={submitting}
+          >
+            {label.name}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
 
   return (
     <Dialog.Root
@@ -164,7 +191,7 @@ export function TaskFormDialog({
                   <CloseIcon size={18} />
                 </button>
               </Dialog.Close>
-              <Dialog.Title className="sheet-title">{dialogTitle}</Dialog.Title>
+              <Dialog.Title className="sheet-title">Tambah Tugas</Dialog.Title>
               <button
                 type="submit"
                 form="sheet-task-form"
@@ -176,7 +203,7 @@ export function TaskFormDialog({
               </button>
             </header>
             <Dialog.Description className="sr-only">
-              Formulir {isEdit ? 'ubah' : 'tambah'} tugas dengan judul, deskripsi, status, prioritas, dan tanggal target.
+              Formulir tambah tugas dengan judul, deskripsi, status, prioritas, tanggal mulai, tanggal target, dan label.
             </Dialog.Description>
             <form id="sheet-task-form" onSubmit={handleSubmit} noValidate>
               <div className="sheet-body">
@@ -204,7 +231,7 @@ export function TaskFormDialog({
                   className="sheet-desc"
                   id="sheet-task-desc"
                   name="description"
-                  maxLength={2000}
+                  maxLength={10000}
                   placeholder="Tambah deskripsi singkat..."
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
@@ -220,10 +247,15 @@ export function TaskFormDialog({
                     {prioritySelect}
                   </div>
                   <div className="sheet-prop">
+                    <label htmlFor="sheet-task-start">Tanggal Mulai</label>
+                    {startInput}
+                  </div>
+                  <div className="sheet-prop">
                     <label htmlFor="sheet-task-due">Tanggal Target</label>
                     {dueInput}
                   </div>
                 </div>
+                {labelPicker}
                 {error && (
                   <p className="field-error" role="alert">
                     {error}
@@ -240,7 +272,7 @@ export function TaskFormDialog({
                   <PlusIcon size={17} />
                 </div>
                 <div>
-                  <Dialog.Title className="modal-title">{dialogTitle}</Dialog.Title>
+                  <Dialog.Title className="modal-title">Tambah Tugas</Dialog.Title>
                   {workspaceName ? <p className="modal-sub">{workspaceName}</p> : null}
                 </div>
               </div>
@@ -251,7 +283,7 @@ export function TaskFormDialog({
               </Dialog.Close>
             </header>
             <Dialog.Description className="sr-only">
-              Formulir {isEdit ? 'ubah' : 'tambah'} tugas dengan judul, deskripsi, status, prioritas, dan tanggal target.
+              Formulir tambah tugas dengan judul, deskripsi, status, prioritas, tanggal mulai, tanggal target, dan label.
             </Dialog.Description>
             <form id="modal-task-form" onSubmit={handleSubmit} noValidate>
               <div className="modal-body">
@@ -280,7 +312,7 @@ export function TaskFormDialog({
                     className="textarea"
                     id="task-description"
                     name="description"
-                    maxLength={2000}
+                    maxLength={10000}
                     placeholder="Tambahkan detail singkat tugas..."
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
@@ -297,10 +329,20 @@ export function TaskFormDialog({
                     {prioritySelect}
                   </div>
                   <div className="field">
+                    <label htmlFor="task-start-date">Tanggal mulai</label>
+                    {startInput}
+                  </div>
+                  <div className="field">
                     <label htmlFor="task-due-date">Tanggal target</label>
                     {dueInput}
                   </div>
                 </div>
+                {labels.length > 0 && (
+                  <div className="field">
+                    <span className="field-label">Label</span>
+                    {labelPicker}
+                  </div>
+                )}
                 {error && (
                   <p className="field-error" role="alert">
                     {error}

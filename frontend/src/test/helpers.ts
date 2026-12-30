@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Task, TaskCounts, Workspace } from '../lib/types';
+import type { Label, Task, TaskCounts, Workspace } from '../lib/types';
 
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -30,8 +30,15 @@ export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Tas
     description: '',
     status: 'belum',
     priority: 'sedang',
+    start_date: null,
     due_date: null,
+    archived_at: null,
     position: 0,
+    labels: [],
+    checklist_done: 0,
+    checklist_total: 0,
+    attachment_count: 0,
+    comment_count: 0,
     ...overrides,
   };
 }
@@ -39,6 +46,15 @@ export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Tas
 export function workspace(overrides: Partial<Workspace> & Pick<Workspace, 'id' | 'name'>): Workspace {
   return {
     task_count: 0,
+    archived_count: 0,
+    ...overrides,
+  };
+}
+
+export function label(overrides: Partial<Label> & Pick<Label, 'id' | 'name'>): Label {
+  return {
+    workspace_id: 1,
+    color_token: 'blue',
     ...overrides,
   };
 }

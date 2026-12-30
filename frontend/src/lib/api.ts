@@ -1,7 +1,13 @@
 import type {
+  Attachment,
   AuthResponse,
+  ChecklistItem,
+  Activity,
+  Label,
+  LabelInput,
   Task,
   TaskCreateInput,
+  TaskDetail,
   TaskListResponse,
   TaskPatch,
   Workspace,
@@ -9,7 +15,7 @@ import type {
   WorkspaceResponse,
 } from './types';
 
-type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'generic';
+type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'labels' | 'generic';
 
 export class ApiError extends Error {
   status: number;
@@ -40,12 +46,14 @@ function friendlyMessage(status: number, context: ApiContext): string {
   if (status === 404) {
     if (context === 'tasks') return 'Tugas tidak ditemukan.';
     if (context === 'workspaces') return 'Workspace tidak ditemukan.';
+    if (context === 'labels') return 'Label tidak ditemukan.';
     return 'Data tidak ditemukan.';
   }
   if (status === 400) {
     if (context === 'login') return 'Data login tidak valid.';
     if (context === 'tasks') return 'Data tugas tidak valid.';
     if (context === 'workspaces') return 'Data workspace tidak valid.';
+    if (context === 'labels') return 'Data label tidak valid.';
     return 'Permintaan tidak valid.';
   }
   if (status === 409) return 'Permintaan bertentangan dengan data saat ini.';
@@ -134,12 +142,53 @@ export function deleteWorkspace(id: number): Promise<void> {
   return request<void>(`/api/workspaces/${id}`, { method: 'DELETE' }, { context: 'workspaces' });
 }
 
-export function listTasks(workspaceId: number, q: string, priority: string): Promise<TaskListResponse> {
+export async function listLabels(workspaceId: number): Promise<Label[]> {
+  const data = await request<{ items: Label[] }>(
+    `/api/workspaces/${workspaceId}/labels`,
+    {},
+    { context: 'labels' }
+  );
+  return data.items;
+}
+
+export function createLabel(workspaceId: number, input: LabelInput): Promise<{ item: Label }> {
+  return request<{ item: Label }>(
+    `/api/workspaces/${workspaceId}/labels`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'labels' }
+  );
+}
+
+export function updateLabel(id: number, input: LabelInput): Promise<{ item: Label }> {
+  return request<{ item: Label }>(
+    `/api/labels/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    { context: 'labels' }
+  );
+}
+
+export function deleteLabel(id: number): Promise<void> {
+  return request<void>(`/api/labels/${id}`, { method: 'DELETE' }, { context: 'labels' });
+}
+
+export function listTasks(
+  workspaceId: number,
+  q: string,
+  priority: string,
+  labelId: number | null = null,
+  archived = false
+): Promise<TaskListResponse> {
   const params = new URLSearchParams();
   params.set('workspace_id', String(workspaceId));
   params.set('q', q);
   params.set('priority', priority);
+  params.set('label_id', labelId === null ? '' : String(labelId));
+  params.set('archived', archived ? 'true' : 'false');
   return request<TaskListResponse>(`/api/tasks?${params.toString()}`, {}, { context: 'tasks' });
+}
+
+export function getTask(id: number): Promise<{ item: TaskDetail }> {
+  return request<{ item: TaskDetail }>(`/api/tasks/${id}`, {}, { context: 'tasks' });
 }
 
 export function createTask(input: TaskCreateInput): Promise<{ item: Task }> {
@@ -160,4 +209,75 @@ export function updateTask(id: number, patch: TaskPatch): Promise<{ item: Task }
 
 export function deleteTask(id: number): Promise<void> {
   return request<void>(`/api/tasks/${id}`, { method: 'DELETE' }, { context: 'tasks' });
+}
+
+export function archiveTask(id: number): Promise<{ item: Task }> {
+  return request<{ item: Task }>(`/api/tasks/${id}/archive`, { method: 'POST' }, { context: 'tasks' });
+}
+
+export function restoreTask(id: number): Promise<{ item: Task }> {
+  return request<{ item: Task }>(`/api/tasks/${id}/restore`, { method: 'POST' }, { context: 'tasks' });
+}
+
+export function createChecklistItem(taskId: number, title: string): Promise<{ item: ChecklistItem }> {
+  return request<{ item: ChecklistItem }>(
+    `/api/tasks/${taskId}/checklist`,
+    { method: 'POST', body: JSON.stringify({ title }) },
+    { context: 'tasks' }
+  );
+}
+
+export function updateChecklistItem(
+  taskId: number,
+  itemId: number,
+  patch: { title?: string; is_done?: boolean }
+): Promise<{ item: ChecklistItem }> {
+  return request<{ item: ChecklistItem }>(
+    `/api/tasks/${taskId}/checklist/${itemId}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+    { context: 'tasks' }
+  );
+}
+
+export function deleteChecklistItem(taskId: number, itemId: number): Promise<void> {
+  return request<void>(
+    `/api/tasks/${taskId}/checklist/${itemId}`,
+    { method: 'DELETE' },
+    { context: 'tasks' }
+  );
+}
+
+export function createAttachment(
+  taskId: number,
+  input: { title: string; url: string }
+): Promise<{ item: Attachment }> {
+  return request<{ item: Attachment }>(
+    `/api/tasks/${taskId}/attachments`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'tasks' }
+  );
+}
+
+export function deleteAttachment(taskId: number, attachmentId: number): Promise<void> {
+  return request<void>(
+    `/api/tasks/${taskId}/attachments/${attachmentId}`,
+    { method: 'DELETE' },
+    { context: 'tasks' }
+  );
+}
+
+export function createActivity(taskId: number, body: string): Promise<{ item: Activity }> {
+  return request<{ item: Activity }>(
+    `/api/tasks/${taskId}/activities`,
+    { method: 'POST', body: JSON.stringify({ body }) },
+    { context: 'tasks' }
+  );
+}
+
+export function deleteActivity(taskId: number, activityId: number): Promise<void> {
+  return request<void>(
+    `/api/tasks/${taskId}/activities/${activityId}`,
+    { method: 'DELETE' },
+    { context: 'tasks' }
+  );
 }

@@ -20,18 +20,14 @@ export function DeleteConfirmDialog({ task, offline, pending, onCancel, onConfir
     >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="modal" aria-modal="true">
-          <header className="modal-head">
-            <div className="modal-heading">
-              <div className="modal-icon" aria-hidden="true">
-                <AlertTriangle size={17} strokeWidth={1.9} />
-              </div>
-              <Dialog.Title className="modal-title">Hapus Tugas?</Dialog.Title>
+        <Dialog.Content className="modal modal-confirm" aria-modal="true" role="alertdialog">
+          <div className="modal-body confirm-body">
+            <div className="modal-icon danger" aria-hidden="true">
+              <AlertTriangle size={17} strokeWidth={1.9} />
             </div>
-          </header>
-          <div className="modal-body">
-            <Dialog.Description>
-              {task ? `Tugas "${task.title}" akan dihapus permanen.` : ''}
+            <Dialog.Title className="modal-title">Hapus tugas permanen?</Dialog.Title>
+            <Dialog.Description className="confirm-desc">
+              {task ? `Tugas "${task.title}" akan dihapus permanen dan tidak dapat dikembalikan.` : ''}
             </Dialog.Description>
           </div>
           <footer className="modal-foot">
@@ -40,7 +36,7 @@ export function DeleteConfirmDialog({ task, offline, pending, onCancel, onConfir
             </button>
             <button type="button" className="btn-danger" onClick={onConfirm} disabled={offline || pending}>
               <AlertTriangle size={15} strokeWidth={1.9} aria-hidden="true" />
-              {pending ? 'Menghapus...' : 'Ya, Hapus'}
+              {pending ? 'Menghapus...' : 'Hapus Permanen'}
             </button>
           </footer>
         </Dialog.Content>

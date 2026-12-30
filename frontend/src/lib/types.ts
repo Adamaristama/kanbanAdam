@@ -1,10 +1,25 @@
 export type TaskStatus = 'belum' | 'berjalan' | 'selesai';
 export type TaskPriority = 'rendah' | 'sedang' | 'tinggi';
 
+export type LabelColorToken = 'blue' | 'teal' | 'green' | 'amber' | 'orange' | 'red' | 'purple' | 'slate';
+
+export interface Label {
+  id: number;
+  workspace_id: number;
+  name: string;
+  color_token: LabelColorToken;
+}
+
+export interface LabelInput {
+  name: string;
+  color_token: LabelColorToken;
+}
+
 export interface Workspace {
   id: number;
   name: string;
   task_count: number;
+  archived_count: number;
 }
 
 export interface Task {
@@ -14,8 +29,46 @@ export interface Task {
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
+  start_date: string | null;
   due_date: string | null;
+  archived_at: string | null;
   position: number;
+  labels: Label[];
+  checklist_done: number;
+  checklist_total: number;
+  attachment_count: number;
+  comment_count: number;
+}
+
+export interface ChecklistItem {
+  id: number;
+  task_id: number;
+  title: string;
+  is_done: boolean;
+  position: number;
+  created_at: string;
+}
+
+export interface Attachment {
+  id: number;
+  task_id: number;
+  title: string;
+  url: string;
+  created_at: string;
+}
+
+export interface Activity {
+  id: number;
+  task_id: number;
+  kind: 'comment' | 'system';
+  body: string;
+  created_at: string;
+}
+
+export interface TaskDetail extends Task {
+  checklist: ChecklistItem[];
+  attachments: Attachment[];
+  activities: Activity[];
 }
 
 export interface TaskInput {
@@ -23,7 +76,9 @@ export interface TaskInput {
   description: string;
   status: TaskStatus;
   priority: TaskPriority;
+  start_date: string | null;
   due_date: string | null;
+  label_ids: number[];
 }
 
 export interface TaskCreateInput extends TaskInput {
@@ -35,7 +90,10 @@ export interface TaskPatch {
   description?: string;
   status?: TaskStatus;
   priority?: TaskPriority;
+  start_date?: string | null;
   due_date?: string | null;
+  position?: number;
+  label_ids?: number[];
 }
 
 export interface TaskCounts {
@@ -48,6 +106,7 @@ export interface TaskCounts {
 export interface TaskListResponse {
   items: Task[];
   counts: TaskCounts;
+  archived_count: number;
 }
 
 export interface WorkspaceInput {
@@ -75,6 +134,28 @@ export const PRIORITY_LABEL: Record<TaskPriority, string> = {
   rendah: 'Rendah',
   sedang: 'Sedang',
   tinggi: 'Tinggi',
+};
+
+export const LABEL_COLOR_ORDER: LabelColorToken[] = [
+  'blue',
+  'teal',
+  'green',
+  'amber',
+  'orange',
+  'red',
+  'purple',
+  'slate',
+];
+
+export const LABEL_COLOR_LABEL: Record<LabelColorToken, string> = {
+  blue: 'Biru',
+  teal: 'Teal',
+  green: 'Hijau',
+  amber: 'Kuning',
+  orange: 'Oranye',
+  red: 'Merah',
+  purple: 'Ungu',
+  slate: 'Abu',
 };
 
 export const FILTER_ORDER: Array<{ value: '' | TaskPriority; label: string }> = [

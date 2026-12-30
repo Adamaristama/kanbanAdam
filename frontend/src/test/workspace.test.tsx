@@ -38,14 +38,19 @@ function tasksHandler(tasks: Task[], url: string) {
   const workspaceId = Number(parsed.searchParams.get('workspace_id'));
   const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
   const priority = parsed.searchParams.get('priority') ?? '';
-  const searched = tasks.filter(
+  const labelId = parsed.searchParams.get('label_id') ?? '';
+  const archived = parsed.searchParams.get('archived') === 'true';
+  const workspaceTasks = tasks.filter((item) => item.workspace_id === workspaceId);
+  const archivedCount = workspaceTasks.filter((item) => item.archived_at !== null).length;
+  const active = workspaceTasks.filter((item) => (archived ? item.archived_at !== null : item.archived_at === null));
+  const searched = active.filter(
     (item) =>
-      item.workspace_id === workspaceId &&
-      (!q || item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q))
+      (!q || item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)) &&
+      (!labelId || item.labels.some((label) => label.id === Number(labelId)))
   );
   const counts = countsOf(searched);
   const items = searched.filter((item) => !priority || item.priority === priority);
-  return jsonResponse({ items, counts });
+  return jsonResponse({ items, counts, archived_count: archivedCount });
 }
 
 describe('workspace, filter tunggal, dan mobile nav', () => {
@@ -85,7 +90,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         .map(([url]) => String(url))
         .filter((url) => url.startsWith('/api/tasks?'))
         .at(-1);
-      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=&priority=rendah');
+      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=&priority=rendah&label_id=&archived=false');
     });
 
     expect(within(filters).getByRole('button', { name: /Semua/ })).toHaveTextContent('Semua 8');
@@ -117,7 +122,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         .map(([url]) => String(url))
         .filter((url) => url.startsWith('/api/tasks?'))
         .at(-1);
-      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=Susun&priority=');
+      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=Susun&priority=&label_id=&archived=false');
     });
 
     await user.click(screen.getByRole('button', { name: /Tinggi/ }));
@@ -126,7 +131,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         .map(([url]) => String(url))
         .filter((url) => url.startsWith('/api/tasks?'))
         .at(-1);
-      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=Susun&priority=tinggi');
+      expect(lastCall).toBe('/api/tasks?workspace_id=1&q=Susun&priority=tinggi&label_id=&archived=false');
     });
 
     await user.click(screen.getByRole('button', { name: 'Pekerjaan' }));
@@ -139,7 +144,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         .map(([url]) => String(url))
         .filter((url) => url.startsWith('/api/tasks?'))
         .at(-1);
-      expect(lastCall).toBe('/api/tasks?workspace_id=2&q=&priority=');
+      expect(lastCall).toBe('/api/tasks?workspace_id=2&q=&priority=&label_id=&archived=false');
     });
     expect(searchInput).toHaveValue('');
     expect(screen.queryByText('Susun jadwal')).not.toBeInTheDocument();
@@ -214,7 +219,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         const id = Number(patchMatch[1]);
         const target = workspaces.find((item) => item.id === id);
         if (!target) return jsonResponse({ error: 'not found' }, 404);
-        if (target.task_count > 0 || workspaces.length <= 1) {
+        if (target.task_count > 0 || target.archived_count > 0 || workspaces.length <= 1) {
           return jsonResponse({ error: 'conflict' }, 409);
         }
         workspaces = workspaces.filter((item) => item.id !== id);
@@ -400,9 +405,12 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
       const labels = within(nav)
         .getAllByRole('button')
         .map((button) => button.textContent?.trim());
-      expect(labels).toEqual(['Papan', 'Workspace', '+ Tambah', 'Filter', 'Keluar']);
+      expect(labels).toEqual(['Papan', 'Workspace', 'Tambah', 'Filter', 'Keluar']);
+      const tambahButton = within(nav).getByRole('button', { name: 'Tambah' });
+      expect(tambahButton.querySelectorAll('svg')).toHaveLength(1);
+      expect(tambahButton.textContent).not.toContain('+');
 
-      await user.click(within(nav).getByRole('button', { name: '+ Tambah' }));
+      await user.click(tambahButton);
       expect(await screen.findByRole('heading', { name: 'Tambah Tugas' })).toBeInTheDocument();
       await user.type(screen.getByLabelText('Judul tugas'), 'Tugas mobile');
       await user.click(screen.getByRole('button', { name: 'Simpan tugas' }));
@@ -420,7 +428,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
       await user.click(within(nav).getByRole('button', { name: 'Filter' }));
-      expect(await screen.findByRole('heading', { name: 'Filter Prioritas' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Filter Papan' })).toBeInTheDocument();
       const filterGroup = screen.getByRole('group', { name: 'Pilih filter prioritas' });
       expect(within(filterGroup).getByRole('button', { name: /Semua/ })).toHaveTextContent('Semua 3');
       expect(within(filterGroup).getByRole('button', { name: /Tinggi/ })).toHaveTextContent('Tinggi 2');
@@ -432,7 +440,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
           .map(([url]) => String(url))
           .filter((url) => url.startsWith('/api/tasks?'))
           .at(-1);
-        expect(lastCall).toBe('/api/tasks?workspace_id=1&q=&priority=rendah');
+        expect(lastCall).toBe('/api/tasks?workspace_id=1&q=&priority=rendah&label_id=&archived=false');
       });
       expect(nav.querySelector('.bottom-nav-dot')).not.toBeNull();
     } finally {

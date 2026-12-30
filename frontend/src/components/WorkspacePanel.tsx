@@ -1,17 +1,20 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import type { Workspace } from '../lib/types';
-import { EditIcon, FolderIcon, TrashIcon } from './Icons';
+import { ArchiveIcon, EditIcon, FolderIcon, TagIcon, TrashIcon } from './Icons';
 
 interface WorkspacePanelProps {
   variant: 'desktop' | 'sheet';
   workspaces: Workspace[];
   activeId: number | null;
+  archivedCount?: number;
   offline: boolean;
   busy: boolean;
   onSelect: (workspace: Workspace) => void;
   onAdd: (name: string) => Promise<void>;
   onRename: (id: number, name: string) => Promise<void>;
   onDelete: (workspace: Workspace) => void;
+  onOpenArchive?: () => void;
+  onOpenLabels?: () => void;
 }
 
 type FormState = { mode: 'add' } | { mode: 'rename'; workspace: Workspace } | null;
@@ -36,12 +39,15 @@ export function WorkspacePanel({
   variant,
   workspaces,
   activeId,
+  archivedCount = 0,
   offline,
   busy,
   onSelect,
   onAdd,
   onRename,
   onDelete,
+  onOpenArchive,
+  onOpenLabels,
 }: WorkspacePanelProps) {
   const [form, setForm] = useState<FormState>(null);
   const [name, setName] = useState('');
@@ -134,13 +140,13 @@ export function WorkspacePanel({
   const items = workspaces.map((workspace) => {
     const active = workspace.id === activeId;
     const isLast = workspaces.length <= 1;
-    const deleteDisabled = workspace.task_count > 0 || isLast;
-    const deleteTitle =
-      workspace.task_count > 0
-        ? 'Workspace masih memiliki tugas.'
-        : isLast
-          ? 'Workspace terakhir tidak dapat dihapus.'
-          : 'Hapus workspace';
+    const hasTasks = workspace.task_count > 0 || workspace.archived_count > 0;
+    const deleteDisabled = hasTasks || isLast;
+    const deleteTitle = hasTasks
+      ? 'Workspace masih memiliki tugas.'
+      : isLast
+        ? 'Workspace terakhir tidak dapat dihapus.'
+        : 'Hapus workspace';
     const renaming = form?.mode === 'rename' && form.workspace.id === workspace.id;
 
     return (
@@ -214,6 +220,26 @@ export function WorkspacePanel({
           + Tambah Workspace
         </button>
       )}
+      <div className="sheet-shortcuts">
+        <button
+          type="button"
+          className="sheet-shortcut-btn"
+          onClick={onOpenArchive}
+          disabled={!onOpenArchive}
+        >
+          <ArchiveIcon size={16} />
+          <span>Lihat Arsip ({archivedCount})</span>
+        </button>
+        <button
+          type="button"
+          className="sheet-shortcut-btn"
+          onClick={onOpenLabels}
+          disabled={!onOpenLabels}
+        >
+          <TagIcon size={16} />
+          <span>Kelola Label</span>
+        </button>
+      </div>
     </div>
   );
 }
