@@ -1,0 +1,56 @@
+# Environment & secrets
+.env
+.env.*
+*.env
+.envrc
+!.env.example
+
+# Service account & credential files
+*service-account*.json
+*service_account*.json
+*-credentials.json
+credentials.json
+credentials/*.json
+token.json
+client_secret*.json
+*.pem
+*.key
+
+# Local database & log files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+*.log
+
+# Build & local dependency artifacts
+bin/
+dist/
+build/
+node_modules/
+.venv/
+__pycache__/
+*.tsbuildinfo
+
+# Embedded frontend build output (only placeholder is tracked)
+backend/internal/webui/assets/*
+!backend/internal/webui/assets/.gitkeep
+
+# Local third-party design references
+design/referensi/
+
+# Selective tracking for core project contracts (keep progress tracker local)
+docs/*
+!docs/AGENTS.md
+!docs/SPEC-ARSITEKTUR.md
+!docs/JURNAL-KEPUTUSAN.md
+!docs/DESIGN.md
+
+# Temporary scratch & test captures
+tmp/
+
+# Dokumentasi internal
+docs/
+report_docs/

@@ -1,0 +1,264 @@
+package config
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	DefaultBindAddr        = "127.0.0.1:8080"
+	DefaultAppEnv          = "development"
+	DefaultAppTimezone     = "Asia/Jakarta"
+	DefaultSessionTTLHours = 168
+	MaxSessionTTLHours     = 8760
+	RedactedValue          = "[REDACTED]"
+)
+
+// Config holds runtime configuration. String, GoString, and LogValue redact
+// DATABASE_URL and AUTH_PASSWORD_HASH so the struct can be logged safely.
+type Config struct {
+	AppEnv               string
+	AppTimezone          string
+	BindAddr             string
+	PublicOrigin         string
+	CookieSecure         bool
+	TrustCloudflareProxy bool
+	DatabaseURL          string
+	AuthUsername         string
+	AuthPasswordHash     string
+	SessionTTLHours      int
+	Location             *time.Location
+}
+
+// Load reads environment variables, optionally filling unset values from a
+// local .env file when present, then validates the result.
+func Load() (Config, error) {
+	if err := loadDotEnv(".env"); err != nil {
+		return Config{}, err
+	}
+	return LoadFrom(os.Getenv)
+}
+
+// LoadFrom builds and validates Config from the given lookup function.
+func LoadFrom(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		AppEnv:           valueOr(getenv("APP_ENV"), DefaultAppEnv),
+		AppTimezone:      valueOr(getenv("APP_TIMEZONE"), DefaultAppTimezone),
+		BindAddr:         valueOr(getenv("BIND_ADDR"), DefaultBindAddr),
+		PublicOrigin:     strings.TrimSpace(getenv("PUBLIC_ORIGIN")),
+		DatabaseURL:      strings.TrimSpace(getenv("DATABASE_URL")),
+		AuthUsername:     strings.TrimSpace(getenv("AUTH_USERNAME")),
+		AuthPasswordHash: strings.TrimSpace(getenv("AUTH_PASSWORD_HASH")),
+	}
+
+	if err := validateBindAddr(cfg.BindAddr); err != nil {
+		return Config{}, err
+	}
+
+	loc, err := time.LoadLocation(cfg.AppTimezone)
+	if err != nil {
+		return Config{}, fmt.Errorf("APP_TIMEZONE tidak valid: %q", cfg.AppTimezone)
+	}
+	cfg.Location = loc
+
+	if cfg.PublicOrigin != "" {
+		normalized, err := normalizeOrigin(cfg.PublicOrigin)
+		if err != nil {
+			return Config{}, fmt.Errorf("PUBLIC_ORIGIN tidak valid: %q", cfg.PublicOrigin)
+		}
+		cfg.PublicOrigin = normalized
+	}
+
+	secureRaw := strings.TrimSpace(getenv("COOKIE_SECURE"))
+	if secureRaw != "" {
+		v, err := strconv.ParseBool(secureRaw)
+		if err != nil {
+			return Config{}, errors.New("COOKIE_SECURE harus bernilai boolean")
+		}
+		cfg.CookieSecure = v
+	}
+
+	trustProxyRaw := strings.TrimSpace(getenv("TRUST_CLOUDFLARE_PROXY"))
+	if trustProxyRaw != "" {
+		v, err := strconv.ParseBool(trustProxyRaw)
+		if err != nil {
+			return Config{}, errors.New("TRUST_CLOUDFLARE_PROXY harus bernilai boolean")
+		}
+		cfg.TrustCloudflareProxy = v
+	}
+
+	ttlRaw := strings.TrimSpace(getenv("SESSION_TTL_HOURS"))
+	if ttlRaw == "" {
+		cfg.SessionTTLHours = DefaultSessionTTLHours
+	} else {
+		ttl, err := strconv.Atoi(ttlRaw)
+		if err != nil || ttl <= 0 || ttl > MaxSessionTTLHours {
+			return Config{}, fmt.Errorf("SESSION_TTL_HOURS harus bilangan bulat 1-%d", MaxSessionTTLHours)
+		}
+		cfg.SessionTTLHours = ttl
+	}
+
+	if cfg.DatabaseURL == "" {
+		return Config{}, errors.New("DATABASE_URL wajib diisi")
+	}
+	if cfg.AuthUsername == "" {
+		return Config{}, errors.New("AUTH_USERNAME wajib diisi")
+	}
+	if cfg.AuthPasswordHash == "" {
+		return Config{}, errors.New("AUTH_PASSWORD_HASH wajib diisi")
+	}
+	if _, err := bcrypt.Cost([]byte(cfg.AuthPasswordHash)); err != nil {
+		return Config{}, errors.New("AUTH_PASSWORD_HASH harus berupa hash bcrypt yang valid")
+	}
+
+	return cfg, nil
+}
+
+// LocalOrigin returns the origin matching BindAddr over plain HTTP.
+func (c Config) LocalOrigin() string {
+	return "http://" + c.BindAddr
+}
+
+// SessionTTL returns the session lifetime derived from SESSION_TTL_HOURS.
+func (c Config) SessionTTL() time.Duration {
+	return time.Duration(c.SessionTTLHours) * time.Hour
+}
+
+// Redact replaces known secrets (including DATABASE_URL password and raw
+// userinfo) in a message before it is logged or returned.
+func (c Config) Redact(msg string) string {
+	secrets := []string{c.DatabaseURL}
+	if u, err := url.Parse(c.DatabaseURL); err == nil && u.User != nil {
+		secrets = append(secrets, u.User.String())
+		if pw, ok := u.User.Password(); ok {
+			secrets = append(secrets, pw)
+		}
+	}
+	secrets = append(secrets, c.AuthPasswordHash)
+	for _, secret := range secrets {
+		if secret != "" {
+			msg = strings.ReplaceAll(msg, secret, RedactedValue)
+		}
+	}
+	return msg
+}
+
+// String redacts secrets.
+func (c Config) String() string {
+	return fmt.Sprintf(
+		"{AppEnv:%s AppTimezone:%s BindAddr:%s PublicOrigin:%s CookieSecure:%t TrustCloudflareProxy:%t DatabaseURL:%s AuthUsername:%s AuthPasswordHash:%s SessionTTLHours:%d}",
+		c.AppEnv, c.AppTimezone, c.BindAddr, c.PublicOrigin, c.CookieSecure, c.TrustCloudflareProxy,
+		RedactedValue, c.AuthUsername, RedactedValue, c.SessionTTLHours,
+	)
+}
+
+// GoString redacts secrets for %#v formatting.
+func (c Config) GoString() string {
+	return c.String()
+}
+
+// LogValue redacts secrets for slog.
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("app_env", c.AppEnv),
+		slog.String("app_timezone", c.AppTimezone),
+		slog.String("bind_addr", c.BindAddr),
+		slog.String("public_origin", c.PublicOrigin),
+		slog.Bool("cookie_secure", c.CookieSecure),
+		slog.Bool("trust_cloudflare_proxy", c.TrustCloudflareProxy),
+		slog.String("database_url", RedactedValue),
+		slog.String("auth_username", c.AuthUsername),
+		slog.String("auth_password_hash", RedactedValue),
+		slog.Int("session_ttl_hours", c.SessionTTLHours),
+	)
+}
+
+func valueOr(v, fallback string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fallback
+	}
+	return v
+}
+
+func validateBindAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("BIND_ADDR tidak valid: %q", addr)
+	}
+	if host == "" {
+		return errors.New("BIND_ADDR wajib memiliki host loopback eksplisit")
+	}
+	if host != "localhost" {
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() {
+			return fmt.Errorf("BIND_ADDR harus loopback, bukan %q", host)
+		}
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return fmt.Errorf("BIND_ADDR port tidak valid: %q", port)
+	}
+	return nil
+}
+
+func normalizeOrigin(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Host)
+	if (scheme != "http" && scheme != "https") || host == "" {
+		return "", errors.New("origin harus http(s)://host[:port]")
+	}
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("origin tidak boleh memuat path, query, atau kredensial")
+	}
+	return scheme + "://" + host, nil
+}
+
+func loadDotEnv(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("gagal membaca %s: %w", path, err)
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			return fmt.Errorf("format %s tidak valid", path)
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		val = strings.Trim(val, `"'`)
+		if key == "" {
+			return fmt.Errorf("format %s tidak valid", path)
+		}
+		if _, exists := os.LookupEnv(key); !exists {
+			if err := os.Setenv(key, val); err != nil {
+				return fmt.Errorf("gagal mengatur env %s: %w", key, err)
+			}
+		}
+	}
+	return sc.Err()
+}

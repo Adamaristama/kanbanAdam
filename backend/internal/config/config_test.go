@@ -1,0 +1,264 @@
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	testUsername = "pengguna-uji"
+	testDBURL    = "postgres://dummy_user:dummy_pass@127.0.0.1:5432/db_uji?sslmode=disable"
+)
+
+func testHash(t *testing.T) string {
+	t.Helper()
+	h, err := bcrypt.GenerateFromPassword([]byte("sandi-uji-sintetis"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("generate hash: %v", err)
+	}
+	return string(h)
+}
+
+func baseEnv(t *testing.T) map[string]string {
+	t.Helper()
+	return map[string]string{
+		"DATABASE_URL":       testDBURL,
+		"AUTH_USERNAME":      testUsername,
+		"AUTH_PASSWORD_HASH": testHash(t),
+	}
+}
+
+func lookup(env map[string]string) func(string) string {
+	return func(k string) string { return env[k] }
+}
+
+func TestLoadValidDefaults(t *testing.T) {
+	cfg, err := LoadFrom(lookup(baseEnv(t)))
+	if err != nil {
+		t.Fatalf("LoadFrom valid: %v", err)
+	}
+	if cfg.BindAddr != "127.0.0.1:8080" {
+		t.Errorf("BindAddr=%q", cfg.BindAddr)
+	}
+	if cfg.AppTimezone != "Asia/Jakarta" || cfg.Location == nil {
+		t.Errorf("AppTimezone=%q", cfg.AppTimezone)
+	}
+	if cfg.SessionTTLHours != 168 || cfg.SessionTTL() != 168*time.Hour {
+		t.Errorf("SessionTTLHours=%d", cfg.SessionTTLHours)
+	}
+	if cfg.CookieSecure {
+		t.Error("CookieSecure default harus false")
+	}
+	if cfg.TrustCloudflareProxy {
+		t.Error("TrustCloudflareProxy default harus false")
+	}
+	if cfg.LocalOrigin() != "http://127.0.0.1:8080" {
+		t.Errorf("LocalOrigin=%q", cfg.LocalOrigin())
+	}
+}
+
+func TestLoadExplicitValid(t *testing.T) {
+	env := baseEnv(t)
+	env["APP_ENV"] = "production"
+	env["APP_TIMEZONE"] = "UTC"
+	env["BIND_ADDR"] = "127.0.0.2:18080"
+	env["PUBLIC_ORIGIN"] = "https://contoh.example/"
+	env["COOKIE_SECURE"] = "true"
+	env["TRUST_CLOUDFLARE_PROXY"] = "true"
+	env["SESSION_TTL_HOURS"] = "1"
+
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom explicit: %v", err)
+	}
+	if cfg.BindAddr != "127.0.0.2:18080" || cfg.PublicOrigin != "https://contoh.example" {
+		t.Errorf("bind=%q public=%q", cfg.BindAddr, cfg.PublicOrigin)
+	}
+	if !cfg.CookieSecure || !cfg.TrustCloudflareProxy || cfg.SessionTTLHours != 1 {
+		t.Errorf("cookieSecure=%v trustProxy=%v ttl=%d", cfg.CookieSecure, cfg.TrustCloudflareProxy, cfg.SessionTTLHours)
+	}
+	if !strings.Contains(cfg.String(), "TrustCloudflareProxy:true") {
+		t.Errorf("String() tidak memuat TrustCloudflareProxy: %s", cfg.String())
+	}
+	if !strings.Contains(fmt.Sprintf("%s", cfg.LogValue()), "trust_cloudflare_proxy=true") {
+		t.Errorf("LogValue() tidak memuat trust_cloudflare_proxy: %s", cfg.LogValue())
+	}
+	if cfg.Location.String() != "UTC" {
+		t.Errorf("location=%q", cfg.Location.String())
+	}
+}
+
+func TestLoadLoopbackHostsBoundary(t *testing.T) {
+	cases := []string{"localhost:8080", "[::1]:8080", "127.0.0.1:1", "127.0.0.1:65535"}
+	for _, bind := range cases {
+		env := baseEnv(t)
+		env["BIND_ADDR"] = bind
+		if _, err := LoadFrom(lookup(env)); err != nil {
+			t.Errorf("bind %q seharusnya diterima: %v", bind, err)
+		}
+	}
+}
+
+func TestLoadRejectsNonLoopbackBind(t *testing.T) {
+	cases := []string{"0.0.0.0:8080", "203.0.113.10:8080", ":8080", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1", "[::]:8080"}
+	for _, bind := range cases {
+		env := baseEnv(t)
+		env["BIND_ADDR"] = bind
+		if _, err := LoadFrom(lookup(env)); err == nil {
+			t.Errorf("bind %q seharusnya ditolak", bind)
+		}
+	}
+}
+
+func TestLoadRejectsMissingRequired(t *testing.T) {
+	for _, key := range []string{"DATABASE_URL", "AUTH_USERNAME", "AUTH_PASSWORD_HASH"} {
+		env := baseEnv(t)
+		delete(env, key)
+		if _, err := LoadFrom(lookup(env)); err == nil {
+			t.Errorf("tanpa %s seharusnya gagal", key)
+		}
+	}
+}
+
+func TestSessionTTLBoundaryAndUsernameTrim(t *testing.T) {
+	env := baseEnv(t)
+	env["SESSION_TTL_HOURS"] = "8760"
+	env["AUTH_USERNAME"] = "  pengguna-uji  "
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("TTL 8760 / username spasi seharusnya valid: %v", err)
+	}
+	if cfg.SessionTTLHours != 8760 || cfg.AuthUsername != "pengguna-uji" {
+		t.Errorf("ttl=%d username=%q", cfg.SessionTTLHours, cfg.AuthUsername)
+	}
+
+	over := baseEnv(t)
+	over["SESSION_TTL_HOURS"] = "8761"
+	if _, err := LoadFrom(lookup(over)); err == nil {
+		t.Error("TTL 8761 seharusnya ditolak")
+	}
+
+	blankUser := baseEnv(t)
+	blankUser["AUTH_USERNAME"] = "   "
+	if _, err := LoadFrom(lookup(blankUser)); err == nil {
+		t.Error("AUTH_USERNAME spasi saja seharusnya ditolak")
+	}
+}
+
+func TestRedactDatabasePasswordAndUserinfo(t *testing.T) {
+	env := baseEnv(t)
+	env["DATABASE_URL"] = "postgres://dummy_user:p%40ss%3Arahasia@127.0.0.1:5432/db_uji?sslmode=disable"
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom: %v", err)
+	}
+	msg := "gagal konek " + cfg.DatabaseURL + " userinfo=dummy_user:p%40ss%3Arahasia pass=p@ss:rahasia hash=" + cfg.AuthPasswordHash
+	out := cfg.Redact(msg)
+	for _, leaked := range []string{cfg.DatabaseURL, "dummy_user:p%40ss%3Arahasia", "p@ss:rahasia", cfg.AuthPasswordHash} {
+		if strings.Contains(out, leaked) {
+			t.Errorf("Redact membocorkan %q: %s", leaked, out)
+		}
+	}
+	if !strings.Contains(out, RedactedValue) {
+		t.Errorf("Redact tanpa penanda: %s", out)
+	}
+}
+
+func TestLoadRejectsInvalidValues(t *testing.T) {
+	cases := []struct {
+		key string
+		val string
+	}{
+		{"SESSION_TTL_HOURS", "0"},
+		{"SESSION_TTL_HOURS", "-5"},
+		{"SESSION_TTL_HOURS", "abc"},
+		{"COOKIE_SECURE", "mungkin"},
+		{"TRUST_CLOUDFLARE_PROXY", "mungkin"},
+		{"APP_TIMEZONE", "Mars/Olympus"},
+		{"PUBLIC_ORIGIN", "ftp://contoh.example"},
+		{"PUBLIC_ORIGIN", "https://contoh.example/path"},
+		{"AUTH_PASSWORD_HASH", "bukan-hash-bcrypt"},
+	}
+	for _, tc := range cases {
+		env := baseEnv(t)
+		env[tc.key] = tc.val
+		if _, err := LoadFrom(lookup(env)); err == nil {
+			t.Errorf("%s=%q seharusnya ditolak", tc.key, tc.val)
+		}
+	}
+}
+
+func TestRedactionInStringGoStringLogAndErrors(t *testing.T) {
+	env := baseEnv(t)
+	hash := env["AUTH_PASSWORD_HASH"]
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom: %v", err)
+	}
+
+	forms := []string{
+		cfg.String(),
+		fmt.Sprintf("%v", cfg),
+		fmt.Sprintf("%+v", cfg),
+		fmt.Sprintf("%#v", cfg),
+		fmt.Sprintf("%s", cfg.LogValue()),
+	}
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	logger.Info("config", "cfg", cfg)
+	forms = append(forms, buf.String())
+
+	for i, form := range forms {
+		if strings.Contains(form, testDBURL) || strings.Contains(form, "dummy_pass") {
+			t.Errorf("bentuk %d membocorkan DATABASE_URL: %s", i, form)
+		}
+		if strings.Contains(form, hash) {
+			t.Errorf("bentuk %d membocorkan AUTH_PASSWORD_HASH", i)
+		}
+		if !strings.Contains(form, RedactedValue) {
+			t.Errorf("bentuk %d tidak memuat penanda redaksi: %s", i, form)
+		}
+	}
+
+	bad := baseEnv(t)
+	bad["SESSION_TTL_HOURS"] = "0"
+	_, err = LoadFrom(lookup(bad))
+	if err == nil {
+		t.Fatal("seharusnya error")
+	}
+	if strings.Contains(err.Error(), testDBURL) || strings.Contains(err.Error(), hash) {
+		t.Errorf("error membocorkan rahasia: %v", err)
+	}
+}
+
+func TestLoadDotEnvOptional(t *testing.T) {
+	dir := t.TempDir()
+	orig, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(orig) }()
+
+	if err := loadDotEnv(".env"); err != nil {
+		t.Fatalf("file .env tidak ada seharusnya diabaikan: %v", err)
+	}
+	const key = "KANBAN_TEST_DOTENV_ONLY"
+	_ = os.Unsetenv(key)
+	defer os.Unsetenv(key)
+	if err := os.WriteFile(".env", []byte("# komentar\n"+key+"=\"nilai-uji\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadDotEnv(".env"); err != nil {
+		t.Fatalf("loadDotEnv: %v", err)
+	}
+	if got := os.Getenv(key); got != "nilai-uji" {
+		t.Errorf("nilai dotenv=%q", got)
+	}
+}

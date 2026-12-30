@@ -1,0 +1,87 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	maxTitleRunes       = 160
+	maxDescriptionRunes = 2000
+)
+
+func validStatus(s string) bool {
+	return s == "belum" || s == "berjalan" || s == "selesai"
+}
+
+func validPriority(s string) bool {
+	return s == "rendah" || s == "sedang" || s == "tinggi"
+}
+
+func validText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+func validateTitle(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("title mengandung karakter tidak valid")
+	}
+	title := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(title)
+	if n < 1 || n > maxTitleRunes {
+		return "", fmt.Errorf("title wajib 1-%d karakter", maxTitleRunes)
+	}
+	return title, nil
+}
+
+func validateDescription(s string) error {
+	if !validText(s) {
+		return errors.New("description mengandung karakter tidak valid")
+	}
+	if utf8.RuneCountInString(s) > maxDescriptionRunes {
+		return fmt.Errorf("description maksimal %d karakter", maxDescriptionRunes)
+	}
+	return nil
+}
+
+func parseDueDate(s string) (pgtype.Date, error) {
+	if !validText(s) || len(s) != 10 {
+		return pgtype.Date{}, errors.New("due_date harus berformat YYYY-MM-DD")
+	}
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil || t.Format("2006-01-02") != s {
+		return pgtype.Date{}, errors.New("due_date harus berformat YYYY-MM-DD")
+	}
+	return pgtype.Date{Time: t, Valid: true}, nil
+}
+
+func validatePosition(v int64) (int32, error) {
+	if v < 0 || v > math.MaxInt32 {
+		return 0, errors.New("position harus bilangan bulat >= 0")
+	}
+	return int32(v), nil
+}
+
+// optional distinguishes absent fields, explicit null, and values in PATCH bodies.
+type optional[T any] struct {
+	Set   bool
+	Null  bool
+	Value T
+}
+
+func (o *optional[T]) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(data) == "null" {
+		o.Null = true
+		return nil
+	}
+	o.Null = false
+	return json.Unmarshal(data, &o.Value)
+}

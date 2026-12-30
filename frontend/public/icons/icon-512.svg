@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kanban Pribadi">
+  <rect width="512" height="512" rx="128" fill="#1677FF"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="112" y="112" width="288" height="288" rx="48"/>
+    <path d="M216 112v288"/>
+    <path d="M296 112v288"/>
+    <path d="M160 192h16"/>
+    <path d="M248 192h16"/>
+    <path d="M336 192h16"/>
+  </g>
+</svg>

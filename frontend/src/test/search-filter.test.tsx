@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import App from '../App';
+import { queryClient } from '../lib/queryClient';
+import type { Task } from '../lib/types';
+import { jsonResponse, mockFetch, setPath, task } from './helpers';
+
+const allTasks: Task[] = [
+  task({ id: 1, title: 'Rapat tim', description: 'Agenda mingguan', status: 'belum', priority: 'tinggi' }),
+  task({ id: 2, title: 'Belanja bahan', description: 'Daftar kebutuhan', status: 'berjalan', priority: 'rendah' }),
+];
+
+function taskCalls(fetchMock: ReturnType<typeof mockFetch>): string[] {
+  return fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith('/api/tasks?'));
+}
+
+describe('pencarian dan filter prioritas', () => {
+  beforeEach(() => {
+    queryClient.clear();
+    setPath('/');
+  });
+
+  it('mengirim q dan priority ke /api/tasks lalu reset filter', async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockFetch((url) => {
+      if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url.startsWith('/api/tasks?')) {
+        const parsed = new URL(url, 'http://localhost');
+        const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
+        const priority = parsed.searchParams.get('priority') ?? '';
+        const filtered = allTasks.filter(
+          (item) =>
+            (!q || item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)) &&
+            (!priority || item.priority === priority)
+        );
+        return jsonResponse({ items: filtered });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+
+    render(<App />);
+    await screen.findByText('Rapat tim');
+
+    fireEvent.change(screen.getByPlaceholderText('Cari judul atau deskripsi...'), {
+      target: { value: 'Rapat' },
+    });
+
+    await waitFor(() => {
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=Rapat&priority=');
+    });
+
+    const topbarFilters = screen.getByRole('group', { name: 'Filter prioritas' });
+    await user.click(within(topbarFilters).getByRole('button', { name: /Tinggi/ }));
+
+    await waitFor(() => {
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=Rapat&priority=tinggi');
+    });
+    expect(await screen.findByText('Rapat tim')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Cari judul atau deskripsi...'), {
+      target: { value: 'Tidak ada' },
+    });
+
+    expect(await screen.findByText('Tidak ada tugas yang cocok')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reset pencarian & filter' }));
+
+    await waitFor(() => {
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=&priority=');
+    });
+    expect(screen.getByPlaceholderText('Cari judul atau deskripsi...')).toHaveValue('');
+    expect(await screen.findByText('Rapat tim')).toBeInTheDocument();
+  });
+});
