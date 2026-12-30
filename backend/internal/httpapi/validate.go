@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	maxTitleRunes       = 160
-	maxDescriptionRunes = 2000
+	maxTitleRunes         = 160
+	maxDescriptionRunes   = 2000
+	maxWorkspaceNameRunes = 60
 )
 
 func validStatus(s string) bool {
@@ -39,6 +40,18 @@ func validateTitle(raw string) (string, error) {
 		return "", fmt.Errorf("title wajib 1-%d karakter", maxTitleRunes)
 	}
 	return title, nil
+}
+
+func validateWorkspaceName(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("name mengandung karakter tidak valid")
+	}
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > maxWorkspaceNameRunes {
+		return "", fmt.Errorf("name wajib 1-%d karakter", maxWorkspaceNameRunes)
+	}
+	return name, nil
 }
 
 func validateDescription(s string) error {

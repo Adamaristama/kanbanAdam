@@ -24,4 +24,12 @@ type Task struct {
 	Position    int32
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	WorkspaceID int64
+}
+
+type Workspace struct {
+	ID        int64
+	Name      string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }

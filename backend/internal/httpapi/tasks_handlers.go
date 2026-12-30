@@ -13,6 +13,7 @@ import (
 )
 
 type createTaskRequest struct {
+	WorkspaceID *int64  `json:"workspace_id"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Status      string  `json:"status"`
@@ -31,12 +32,20 @@ type patchTaskRequest struct {
 
 type taskResponse struct {
 	ID          int64   `json:"id"`
+	WorkspaceID int64   `json:"workspace_id"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
 	DueDate     *string `json:"due_date"`
 	Position    int32   `json:"position"`
+}
+
+type taskCountsResponse struct {
+	Semua  int64 `json:"semua"`
+	Tinggi int64 `json:"tinggi"`
+	Sedang int64 `json:"sedang"`
+	Rendah int64 `json:"rendah"`
 }
 
 func toTaskResponse(t db.Task) taskResponse {
@@ -47,6 +56,7 @@ func toTaskResponse(t db.Task) taskResponse {
 	}
 	return taskResponse{
 		ID:          t.ID,
+		WorkspaceID: t.WorkspaceID,
 		Title:       t.Title,
 		Description: t.Description,
 		Status:      t.Status,
@@ -54,6 +64,34 @@ func toTaskResponse(t db.Task) taskResponse {
 		DueDate:     due,
 		Position:    t.Position,
 	}
+}
+
+// resolveWorkspace returns the requested positive workspace id (404 when
+// missing) or falls back to the first workspace when raw is empty.
+func (s *Server) resolveWorkspace(r *http.Request, raw string) (int64, int, string) {
+	if raw == "" {
+		id, err := s.queries.GetDefaultWorkspace(r.Context())
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return 0, http.StatusNotFound, "workspace tidak ditemukan"
+			}
+			s.logDBError("get_default_workspace", err)
+			return 0, http.StatusInternalServerError, "kesalahan internal"
+		}
+		return id, 0, ""
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, http.StatusBadRequest, "workspace_id tidak valid"
+	}
+	if _, err := s.queries.GetWorkspace(r.Context(), id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, http.StatusNotFound, "workspace tidak ditemukan"
+		}
+		s.logDBError("get_workspace", err)
+		return 0, http.StatusInternalServerError, "kesalahan internal"
+	}
+	return id, 0, ""
 }
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
@@ -68,10 +106,18 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params := db.ListTasksParams{}
+	workspaceID, status, msg := s.resolveWorkspace(r, r.URL.Query().Get("workspace_id"))
+	if status != 0 {
+		writeError(w, status, msg)
+		return
+	}
+
+	params := db.ListTasksParams{WorkspaceID: workspaceID}
+	var qParam pgtype.Text
 	if q != "" {
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-		params.Q = pgtype.Text{String: escaped, Valid: true}
+		qParam = pgtype.Text{String: escaped, Valid: true}
+		params.Q = qParam
 	}
 	if priority != "" {
 		params.Priority = pgtype.Text{String: priority, Valid: true}
@@ -82,11 +128,28 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
+	counts, err := s.queries.TaskCounts(r.Context(), db.TaskCountsParams{
+		WorkspaceID: workspaceID,
+		Q:           qParam,
+	})
+	if err != nil {
+		s.logDBError("task_counts", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
 	items := make([]taskResponse, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, toTaskResponse(row))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+		"counts": taskCountsResponse{
+			Semua:  counts.Semua,
+			Tinggi: counts.Tinggi,
+			Sedang: counts.Sedang,
+			Rendah: counts.Rendah,
+		},
+	})
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +185,22 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	rawWorkspace := ""
+	if req.WorkspaceID != nil {
+		if *req.WorkspaceID <= 0 {
+			writeError(w, http.StatusBadRequest, "workspace_id tidak valid")
+			return
+		}
+		rawWorkspace = strconv.FormatInt(*req.WorkspaceID, 10)
+	}
+	workspaceID, status, msg := s.resolveWorkspace(r, rawWorkspace)
+	if status != 0 {
+		writeError(w, status, msg)
+		return
+	}
+
 	task, err := s.queries.CreateTask(r.Context(), db.CreateTaskParams{
+		WorkspaceID: workspaceID,
 		Title:       title,
 		Description: req.Description,
 		Status:      req.Status,
@@ -131,6 +209,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		Position:    0,
 	})
 	if err != nil {
+		if isFKViolation(err) {
+			writeError(w, http.StatusConflict, "workspace tidak tersedia")
+			return
+		}
 		s.logDBError("create_task", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return

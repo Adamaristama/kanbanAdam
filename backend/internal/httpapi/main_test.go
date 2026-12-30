@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 func finalizeTestDB() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := testPool.Exec(ctx, "TRUNCATE tasks, sessions RESTART IDENTITY"); err != nil {
+	if _, err := testPool.Exec(ctx, "TRUNCATE tasks, workspaces, sessions RESTART IDENTITY"); err != nil {
 		return err
 	}
 	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
@@ -103,23 +103,36 @@ func finalizeTestDB() error {
 	if n1 != 8 || n2 != 0 {
 		return fmt.Errorf("seed tidak idempoten: n1=%d n2=%d", n1, n2)
 	}
-	var tasks, sessions int64
+	var tasks, sessions, workspaces, pribadi, pekerjaan int64
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks").Scan(&tasks); err != nil {
 		return err
 	}
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM sessions").Scan(&sessions); err != nil {
 		return err
 	}
-	if tasks != 8 || sessions != 0 {
-		return fmt.Errorf("keadaan akhir salah: tasks=%d sessions=%d", tasks, sessions)
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM workspaces").Scan(&workspaces); err != nil {
+		return err
+	}
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE w.name = 'Pribadi'").Scan(&pribadi); err != nil {
+		return err
+	}
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE w.name = 'Pekerjaan'").Scan(&pekerjaan); err != nil {
+		return err
+	}
+	if tasks != 8 || sessions != 0 || workspaces != 2 || pribadi != 8 || pekerjaan != 0 {
+		return fmt.Errorf("keadaan akhir salah: tasks=%d sessions=%d workspaces=%d pribadi=%d pekerjaan=%d", tasks, sessions, workspaces, pribadi, pekerjaan)
 	}
 	return nil
 }
 
 func resetDB(t *testing.T) {
 	t.Helper()
-	if _, err := testPool.Exec(context.Background(), "TRUNCATE tasks, sessions RESTART IDENTITY"); err != nil {
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, "TRUNCATE tasks, workspaces, sessions RESTART IDENTITY"); err != nil {
 		t.Fatalf("reset DB: %v", err)
+	}
+	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
+		t.Fatalf("reset DB migrasi: %v", err)
 	}
 }
 

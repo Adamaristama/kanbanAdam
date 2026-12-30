@@ -30,7 +30,8 @@ var seedTasks = []seedTask{
 	{"Kirim ulang ringkasan proyek", "Teruskan catatan progres terbaru ke penerima yang belum menerima.", "selesai", "tinggi", "2027-01-05", 20},
 }
 
-// Seed inserts the fixed synthetic tasks only when the tasks table is empty.
+// Seed ensures the default workspaces exist and inserts the fixed synthetic
+// tasks into Pribadi only when the tasks table is empty.
 // It returns the number of inserted rows (0 when skipped).
 func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	tx, err := pool.Begin(ctx)
@@ -40,6 +41,9 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	defer tx.Rollback(ctx)
 
 	q := New(tx)
+	if err := q.EnsureDefaultWorkspaces(ctx); err != nil {
+		return 0, fmt.Errorf("pastikan workspace default: %w", err)
+	}
 	count, err := q.CountTasks(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("hitung tasks: %w", err)
@@ -51,12 +55,17 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		return 0, nil
 	}
 
+	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
+	if err != nil {
+		return 0, fmt.Errorf("cari workspace Pribadi: %w", err)
+	}
 	for _, t := range seedTasks {
 		d, err := time.Parse("2006-01-02", t.DueDate)
 		if err != nil {
 			return 0, fmt.Errorf("tanggal seed tidak valid: %w", err)
 		}
 		_, err = q.CreateTask(ctx, CreateTaskParams{
+			WorkspaceID: pribadiID,
 			Title:       t.Title,
 			Description: t.Description,
 			Status:      t.Status,
