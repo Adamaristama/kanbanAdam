@@ -272,6 +272,53 @@ func TestWorkspaceIsolationAndCounts(t *testing.T) {
 	}
 }
 
+func TestRerunMigrateSeedPreservesWorkspaceChanges(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	token, _ := e.login()
+
+	// Rename Pribadi lalu hapus Pekerjaan (kosong).
+	if rec := e.do(http.MethodPatch, "/api/workspaces/1", `{"name":"Rumah"}`, token, testOrigin); rec.Code != http.StatusOK {
+		t.Fatalf("rename Pribadi status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(http.MethodDelete, "/api/workspaces/2", "", token, testOrigin); rec.Code != http.StatusNoContent {
+		t.Fatalf("hapus Pekerjaan status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Re-run migrasi dan seed tidak boleh memunculkan Pribadi/Pekerjaan lagi.
+	for i := 0; i < 2; i++ {
+		if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
+			t.Fatalf("migrasi ulang %d: %v", i+1, err)
+		}
+	}
+	n1, err := db.Seed(ctx, testPool)
+	if err != nil {
+		t.Fatalf("seed 1: %v", err)
+	}
+	n2, err := db.Seed(ctx, testPool)
+	if err != nil {
+		t.Fatalf("seed 2: %v", err)
+	}
+	if n1 != 8 || n2 != 0 {
+		t.Errorf("seed ulang inserted=%d/%d want 8/0", n1, n2)
+	}
+
+	items := e.listWorkspaces(token)
+	if len(items) != 1 || items[0].Name != "Rumah" || items[0].ID != 1 || items[0].TaskCount != 8 {
+		t.Errorf("workspace setelah re-run=%+v", items)
+	}
+	var defaults int64
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM workspaces WHERE lower(name) IN ('pribadi','pekerjaan')").Scan(&defaults); err != nil {
+		t.Fatal(err)
+	}
+	if defaults != 0 {
+		t.Errorf("workspace default muncul kembali: %d", defaults)
+	}
+	if tasks := countRows(t, "tasks"); tasks != 8 {
+		t.Errorf("jumlah tasks=%d want=8", tasks)
+	}
+}
+
 func TestMigration002IdempotentOldData(t *testing.T) {
 	_ = newTestEnv(t)
 	ctx := context.Background()

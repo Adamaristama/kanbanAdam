@@ -88,6 +88,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const [workspaceSheetOpen, setWorkspaceSheetOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<Workspace | null>(null);
+  const [workspaceSheetError, setWorkspaceSheetError] = useState<string | null>(null);
 
   const workspacesQuery = useQuery({
     queryKey: ['workspaces'],
@@ -128,9 +129,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
+  const trimmedQ = q.trim();
   const tasksQuery = useQuery({
-    queryKey: ['tasks', activeWorkspaceId, q, priority],
-    queryFn: () => listTasks(activeWorkspaceId ?? 0, q, priority),
+    queryKey: ['tasks', activeWorkspaceId, trimmedQ, priority],
+    queryFn: () => listTasks(activeWorkspaceId ?? 0, trimmedQ, priority),
     enabled: activeWorkspaceId !== null,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === activeWorkspaceId ? previousData : undefined,
@@ -180,7 +182,6 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     fallback404Ref.current = activeWorkspaceId;
     setQ('');
     setPriority('');
-    setActionMessage(null);
     void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
   }, [tasksQuery.error, activeWorkspaceId, queryClient]);
 
@@ -200,7 +201,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return result;
   }, [items]);
 
-  const isFiltered = q.trim() !== '' || priority !== '';
+  const isFiltered = trimmedQ !== '' || priority !== '';
   const mutationBusy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
   const workspaceBusy =
     createWorkspaceMutation.isPending || updateWorkspaceMutation.isPending || deleteWorkspaceMutation.isPending;
@@ -216,6 +217,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     setQ('');
     setPriority('');
     setActionMessage(null);
+    setWorkspaceSheetError(null);
     setWorkspaceParam(String(id));
     const url = new URL(window.location.href);
     url.searchParams.set('workspace', String(id));
@@ -231,7 +233,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
   async function refreshAfter404() {
     setActionMessage('Tugas sudah tidak ada. Daftar telah disegarkan.');
-    await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+    ]);
   }
 
   async function handleFormSubmit(input: TaskInput) {
@@ -248,7 +253,6 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       setActionMessage(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        setDialogState(null);
         await refreshAfter404();
       }
       throw err;
@@ -281,6 +285,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     if (!deleteWorkspaceTarget) return;
     const target = deleteWorkspaceTarget;
     setActionMessage(null);
+    setWorkspaceSheetError(null);
     try {
       await deleteWorkspaceMutation.mutateAsync(target.id);
       setDeleteWorkspaceTarget(null);
@@ -291,11 +296,16 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       }
     } catch (err) {
       setDeleteWorkspaceTarget(null);
+      const message =
+        err instanceof ApiError && (err.status === 404 || err.status === 409)
+          ? workspaceErrorMessage(err, 'delete')
+          : err instanceof ApiError
+            ? err.message
+            : 'Gagal menghapus workspace. Coba lagi.';
+      setActionMessage(message);
+      setWorkspaceSheetError(message);
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-        setActionMessage(workspaceErrorMessage(err, 'delete'));
         await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
-      } else {
-        setActionMessage(err instanceof ApiError ? err.message : 'Gagal menghapus workspace. Coba lagi.');
       }
     }
   }
@@ -457,6 +467,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               aria-controls="workspace-sheet"
               onClick={() => {
                 setFilterSheetOpen(false);
+                setWorkspaceSheetError(null);
                 setWorkspaceSheetOpen(true);
               }}
             >
@@ -655,6 +666,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           aria-controls="workspace-sheet"
           onClick={() => {
             setFilterSheetOpen(false);
+            setWorkspaceSheetError(null);
             setWorkspaceSheetOpen((open) => !open);
           }}
         >
@@ -723,7 +735,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       <Dialog.Root
         open={workspaceSheetOpen}
         onOpenChange={(open) => {
-          if (!open) setWorkspaceSheetOpen(false);
+          if (!open) {
+            setWorkspaceSheetOpen(false);
+            setWorkspaceSheetError(null);
+          }
         }}
       >
         <Dialog.Portal>
@@ -744,6 +759,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               Daftar dan pengelolaan workspace.
             </Dialog.Description>
             <div className="sheet-list">
+              {workspaceSheetError && (
+                <p className="ws-inline-error" role="alert">
+                  {workspaceSheetError}
+                </p>
+              )}
               <WorkspacePanel variant="sheet" {...workspacePanelProps} />
             </div>
           </Dialog.Content>

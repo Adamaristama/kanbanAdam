@@ -7,13 +7,19 @@ CREATE TABLE IF NOT EXISTS workspaces (
 
 CREATE UNIQUE INDEX IF NOT EXISTS workspaces_lower_name_uidx ON workspaces (lower(name));
 
-INSERT INTO workspaces (name) VALUES ('Pribadi'), ('Pekerjaan') ON CONFLICT DO NOTHING;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM workspaces) THEN
+        INSERT INTO workspaces (name) VALUES ('Pribadi'), ('Pekerjaan');
+    END IF;
+END $$;
 
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS workspace_id BIGINT;
 
 UPDATE tasks
-SET workspace_id = (
-    SELECT id FROM workspaces WHERE lower(name) = lower('Pribadi') ORDER BY id ASC LIMIT 1
+SET workspace_id = COALESCE(
+    (SELECT id FROM workspaces WHERE lower(name) = lower('Pribadi') ORDER BY id ASC LIMIT 1),
+    (SELECT id FROM workspaces ORDER BY id ASC LIMIT 1)
 )
 WHERE workspace_id IS NULL;
 

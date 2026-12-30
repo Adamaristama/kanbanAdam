@@ -12,7 +12,7 @@ interface FakeRequest {
 function setupServiceWorker() {
   const handlers = new Map<string, Handler>();
   const put = vi.fn(async (_request: FakeRequest, _response?: unknown) => undefined);
-  const match = vi.fn(async (_request: FakeRequest) => undefined);
+  const match = vi.fn(async (_request: FakeRequest | string): Promise<unknown> => undefined);
   const addAll = vi.fn(async (_assets: string[]) => undefined);
   const cache = { addAll, match, put };
   const caches = {
@@ -119,6 +119,39 @@ describe('service worker app-shell-only', () => {
       expect(handled, item.name).toBe(true);
       expect(sw.put, item.name).not.toHaveBeenCalled();
     }
+  });
+
+  it('navigasi offline /?workspace=1 memakai cached / app shell tanpa cache.put', async () => {
+    const sw = setupServiceWorker();
+    const shellResponse = { ok: true, type: 'basic', body: 'shell' };
+    sw.match.mockImplementation(async (request: FakeRequest | string) =>
+      request === '/' || request === '/index.html' ? shellResponse : undefined
+    );
+    sw.fetchMock.mockRejectedValueOnce(new Error('offline'));
+
+    const handled = await sw.dispatchFetch({
+      method: 'GET',
+      url: 'https://app.example/?workspace=1',
+      mode: 'navigate',
+    });
+
+    expect(handled).toBe(true);
+    expect(sw.match).toHaveBeenCalledWith('/');
+    expect(sw.put).not.toHaveBeenCalled();
+  });
+
+  it('/api/tasks?workspace_id=1 tetap tidak di-intercept atau di-cache termasuk mode navigate', async () => {
+    const sw = setupServiceWorker();
+    for (const request of [
+      { method: 'GET', url: 'https://app.example/api/tasks?workspace_id=1' },
+      { method: 'GET', url: 'https://app.example/api/tasks?workspace_id=1', mode: 'navigate' },
+    ]) {
+      const handled = await sw.dispatchFetch(request);
+      expect(handled).toBe(false);
+    }
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+    expect(sw.match).not.toHaveBeenCalled();
+    expect(sw.put).not.toHaveBeenCalled();
   });
 
   it('cache aset shell same-origin GET dan tidak pernah menyentuh path terlarang', async () => {

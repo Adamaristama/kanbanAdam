@@ -2,9 +2,11 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,8 +43,14 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	defer tx.Rollback(ctx)
 
 	q := New(tx)
-	if err := q.EnsureDefaultWorkspaces(ctx); err != nil {
-		return 0, fmt.Errorf("pastikan workspace default: %w", err)
+	wsCount, err := q.CountWorkspaces(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("hitung workspaces: %w", err)
+	}
+	if wsCount == 0 {
+		if err := q.EnsureDefaultWorkspaces(ctx); err != nil {
+			return 0, fmt.Errorf("pastikan workspace default: %w", err)
+		}
 	}
 	count, err := q.CountTasks(ctx)
 	if err != nil {
@@ -56,8 +64,11 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	}
 
 	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
+	if errors.Is(err, pgx.ErrNoRows) {
+		pribadiID, err = q.GetDefaultWorkspace(ctx)
+	}
 	if err != nil {
-		return 0, fmt.Errorf("cari workspace Pribadi: %w", err)
+		return 0, fmt.Errorf("cari workspace tujuan seed: %w", err)
 	}
 	for _, t := range seedTasks {
 		d, err := time.Parse("2006-01-02", t.DueDate)

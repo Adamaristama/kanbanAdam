@@ -14,6 +14,13 @@ function isCacheableRequest(request, url) {
   return isAllowedPath(url.pathname);
 }
 
+function isShellNavigation(request, url) {
+  if (request.method !== 'GET') return false;
+  if (request.mode !== 'navigate') return false;
+  if (url.origin !== self.location.origin) return false;
+  return url.pathname === '/' || url.pathname === '/index.html';
+}
+
 function isAllowedResponseUrl(responseUrl) {
   try {
     const parsed = new URL(responseUrl);
@@ -58,20 +65,28 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
+
+  if (isShellNavigation(request, url)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+          return await fetch(request);
+        } catch (err) {
+          const fallback = (await cache.match('/')) || (await cache.match('/index.html'));
+          if (fallback) return fallback;
+          throw err;
+        }
+      })()
+    );
+    return;
+  }
+
   if (!isCacheableRequest(request, url)) return;
 
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      if (request.mode === 'navigate') {
-        try {
-          return await fetch(request);
-        } catch (err) {
-          const fallback = await cache.match('/');
-          if (fallback) return fallback;
-          throw err;
-        }
-      }
       const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
