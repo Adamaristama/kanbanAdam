@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Task } from '../lib/types';
+import type { Task, TaskCounts, Workspace } from '../lib/types';
 
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -26,6 +26,7 @@ export function requestBody(init?: RequestInit): Record<string, unknown> {
 
 export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
+    workspace_id: 1,
     description: '',
     status: 'belum',
     priority: 'sedang',
@@ -33,6 +34,21 @@ export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Tas
     position: 0,
     ...overrides,
   };
+}
+
+export function workspace(overrides: Partial<Workspace> & Pick<Workspace, 'id' | 'name'>): Workspace {
+  return {
+    task_count: 0,
+    ...overrides,
+  };
+}
+
+export function countsOf(tasks: Task[]): TaskCounts {
+  const counts: TaskCounts = { semua: tasks.length, tinggi: 0, sedang: 0, rendah: 0 };
+  for (const item of tasks) {
+    counts[item.priority] += 1;
+  }
+  return counts;
 }
 
 export function setPath(path: string): void {

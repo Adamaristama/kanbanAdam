@@ -1,6 +1,15 @@
-import type { AuthResponse, Task, TaskInput, TaskPatch } from './types';
+import type {
+  AuthResponse,
+  Task,
+  TaskCreateInput,
+  TaskListResponse,
+  TaskPatch,
+  Workspace,
+  WorkspaceInput,
+  WorkspaceResponse,
+} from './types';
 
-type ApiContext = 'login' | 'auth' | 'tasks' | 'generic';
+type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'generic';
 
 export class ApiError extends Error {
   status: number;
@@ -30,13 +39,16 @@ function friendlyMessage(status: number, context: ApiContext): string {
   if (status === 403) return 'Permintaan ditolak server.';
   if (status === 404) {
     if (context === 'tasks') return 'Tugas tidak ditemukan.';
+    if (context === 'workspaces') return 'Workspace tidak ditemukan.';
     return 'Data tidak ditemukan.';
   }
   if (status === 400) {
     if (context === 'login') return 'Data login tidak valid.';
     if (context === 'tasks') return 'Data tugas tidak valid.';
+    if (context === 'workspaces') return 'Data workspace tidak valid.';
     return 'Permintaan tidak valid.';
   }
+  if (status === 409) return 'Permintaan bertentangan dengan data saat ini.';
   return 'Terjadi kesalahan pada server. Coba lagi.';
 }
 
@@ -97,15 +109,40 @@ export function getMe(): Promise<AuthResponse> {
   return request<AuthResponse>('/api/auth/me', {}, { context: 'auth', redirectOn401: false });
 }
 
-export async function listTasks(q: string, priority: string): Promise<Task[]> {
-  const params = new URLSearchParams();
-  params.set('q', q);
-  params.set('priority', priority);
-  const data = await request<{ items: Task[] }>(`/api/tasks?${params.toString()}`, {}, { context: 'tasks' });
+export async function listWorkspaces(): Promise<Workspace[]> {
+  const data = await request<{ items: Workspace[] }>('/api/workspaces', {}, { context: 'workspaces' });
   return data.items;
 }
 
-export function createTask(input: TaskInput): Promise<{ item: Task }> {
+export function createWorkspace(input: WorkspaceInput): Promise<WorkspaceResponse> {
+  return request<WorkspaceResponse>(
+    '/api/workspaces',
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'workspaces' }
+  );
+}
+
+export function updateWorkspace(id: number, input: WorkspaceInput): Promise<WorkspaceResponse> {
+  return request<WorkspaceResponse>(
+    `/api/workspaces/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    { context: 'workspaces' }
+  );
+}
+
+export function deleteWorkspace(id: number): Promise<void> {
+  return request<void>(`/api/workspaces/${id}`, { method: 'DELETE' }, { context: 'workspaces' });
+}
+
+export function listTasks(workspaceId: number, q: string, priority: string): Promise<TaskListResponse> {
+  const params = new URLSearchParams();
+  params.set('workspace_id', String(workspaceId));
+  params.set('q', q);
+  params.set('priority', priority);
+  return request<TaskListResponse>(`/api/tasks?${params.toString()}`, {}, { context: 'tasks' });
+}
+
+export function createTask(input: TaskCreateInput): Promise<{ item: Task }> {
   return request<{ item: Task }>(
     '/api/tasks',
     { method: 'POST', body: JSON.stringify(input) },

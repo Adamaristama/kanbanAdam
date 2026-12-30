@@ -1,32 +1,72 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, WifiOff } from 'lucide-react';
-import { ApiError, createTask, deleteTask, listTasks, updateTask } from '../lib/api';
+import {
+  ApiError,
+  createTask,
+  createWorkspace,
+  deleteTask,
+  deleteWorkspace,
+  listTasks,
+  listWorkspaces,
+  updateTask,
+  updateWorkspace,
+} from '../lib/api';
 import {
   FILTER_ORDER,
+  PRIORITY_LABEL,
   STATUS_LABEL,
   STATUS_ORDER,
   type Task,
+  type TaskCounts,
   type TaskInput,
   type TaskPatch,
   type TaskPriority,
   type TaskStatus,
+  type Workspace,
 } from '../lib/types';
 import { useOnline } from '../hooks/useOnline';
 import { TaskCard } from './TaskCard';
 import { TaskFormDialog } from './TaskFormDialog';
 import { DeleteConfirmDialog } from './DeleteConfirmDialog';
+import { WorkspacePanel } from './WorkspacePanel';
 import {
   BoardIcon,
   BrandMarkIcon,
+  CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
+  FilterIcon,
+  FolderIcon,
   LockIcon,
   LogoutIcon,
   PlusIcon,
+  SearchEmptyIcon,
   SearchIcon,
+  TrashIcon,
 } from './Icons';
 
 type DialogState = { mode: 'create'; status: TaskStatus } | { mode: 'edit'; task: Task } | null;
+
+const EMPTY_COUNTS: TaskCounts = { semua: 0, tinggi: 0, sedang: 0, rendah: 0 };
+const WS_DELETE_ERROR =
+  'Workspace tidak dapat dihapus karena masih memiliki tugas atau merupakan workspace terakhir.';
+
+function workspaceErrorMessage(err: unknown, mode: 'save' | 'delete'): string {
+  if (err instanceof ApiError) {
+    if (mode === 'delete') {
+      if (err.status === 409) return WS_DELETE_ERROR;
+      if (err.status === 404) return 'Workspace sudah tidak ada. Daftar telah disegarkan.';
+    } else {
+      if (err.status === 409) return 'Nama workspace sudah digunakan.';
+      if (err.status === 404) return 'Workspace tidak ditemukan.';
+      if (err.status === 400) return 'Data workspace tidak valid.';
+    }
+    return err.message;
+  }
+  return mode === 'delete' ? 'Gagal menghapus workspace. Coba lagi.' : 'Gagal menyimpan workspace. Coba lagi.';
+}
 
 interface BoardPageProps {
   onLogout: () => void;
@@ -42,29 +82,112 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const [dialogState, setDialogState] = useState<DialogState>(null);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [showMobileSearch, setShowMobileSearch] = useState(false);
+  const [workspaceParam, setWorkspaceParam] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get('workspace')
+  );
+  const [workspaceSheetOpen, setWorkspaceSheetOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<Workspace | null>(null);
+
+  const workspacesQuery = useQuery({
+    queryKey: ['workspaces'],
+    queryFn: listWorkspaces,
+  });
+  const workspaces = workspacesQuery.data ?? [];
+
+  const activeWorkspace = useMemo(() => {
+    if (workspaces.length === 0) return null;
+    const requested = Number(workspaceParam);
+    if (Number.isInteger(requested) && requested > 0) {
+      const found = workspaces.find((workspace) => workspace.id === requested);
+      if (found) return found;
+    }
+    return workspaces[0];
+  }, [workspaces, workspaceParam]);
+  const activeWorkspaceId = activeWorkspace?.id ?? null;
+
+  useEffect(() => {
+    if (!activeWorkspace) return;
+    const current = new URLSearchParams(window.location.search).get('workspace');
+    if (current !== String(activeWorkspace.id)) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('workspace', String(activeWorkspace.id));
+      window.history.replaceState({}, '', url.toString());
+      setWorkspaceParam(String(activeWorkspace.id));
+    }
+  }, [activeWorkspace]);
+
+  useEffect(() => {
+    const sync = () => {
+      setWorkspaceParam(new URLSearchParams(window.location.search).get('workspace'));
+      setQ('');
+      setPriority('');
+      setActionMessage(null);
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', q, priority],
-    queryFn: () => listTasks(q, priority),
+    queryKey: ['tasks', activeWorkspaceId, q, priority],
+    queryFn: () => listTasks(activeWorkspaceId ?? 0, q, priority),
+    enabled: activeWorkspaceId !== null,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === activeWorkspaceId ? previousData : undefined,
   });
 
   const createMutation = useMutation({
     mutationFn: createTask,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]);
+    },
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TaskPatch }) => updateTask(id, patch),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]);
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteTask(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]);
+    },
   });
 
-  const items = tasksQuery.data ?? [];
+  const createWorkspaceMutation = useMutation({ mutationFn: createWorkspace });
+  const updateWorkspaceMutation = useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) => updateWorkspace(id, { name }),
+  });
+  const deleteWorkspaceMutation = useMutation({ mutationFn: (id: number) => deleteWorkspace(id) });
+
+  const fallback404Ref = useRef<number | null>(null);
+  useEffect(() => {
+    const err = tasksQuery.error;
+    if (!(err instanceof ApiError) || err.status !== 404 || activeWorkspaceId === null) return;
+    if (fallback404Ref.current === activeWorkspaceId) return;
+    fallback404Ref.current = activeWorkspaceId;
+    setQ('');
+    setPriority('');
+    setActionMessage(null);
+    void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+  }, [tasksQuery.error, activeWorkspaceId, queryClient]);
+
+  const tasksData = tasksQuery.data;
+  const items = tasksData?.items ?? [];
+  const serverCounts = tasksData?.counts ?? EMPTY_COUNTS;
+
   const grouped = useMemo(() => {
     const result: Record<TaskStatus, Task[]> = { belum: [], berjalan: [], selesai: [] };
     for (const task of items) {
@@ -77,17 +200,28 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return result;
   }, [items]);
 
-  const filterCounts = useMemo(() => {
-    const counts: Record<string, number> = { '': items.length, tinggi: 0, sedang: 0, rendah: 0 };
-    for (const task of items) {
-      if (task.priority in counts) counts[task.priority] += 1;
-    }
-    return counts;
-  }, [items]);
-
   const isFiltered = q.trim() !== '' || priority !== '';
   const mutationBusy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
+  const workspaceBusy =
+    createWorkspaceMutation.isPending || updateWorkspaceMutation.isPending || deleteWorkspaceMutation.isPending;
   const controlsDisabled = !online || mutationBusy;
+  const anySheetOpen = workspaceSheetOpen || filterSheetOpen;
+  const totalTasks = activeWorkspace?.task_count ?? 0;
+
+  function filterCount(value: '' | TaskPriority): number {
+    return serverCounts[value === '' ? 'semua' : value];
+  }
+
+  function selectWorkspace(id: number) {
+    setQ('');
+    setPriority('');
+    setActionMessage(null);
+    setWorkspaceParam(String(id));
+    const url = new URL(window.location.href);
+    url.searchParams.set('workspace', String(id));
+    window.history.replaceState({}, '', url.toString());
+    setWorkspaceSheetOpen(false);
+  }
 
   function resetFilters() {
     setQ('');
@@ -105,7 +239,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       if (dialogState?.mode === 'edit') {
         await updateMutation.mutateAsync({ id: dialogState.task.id, patch: input });
       } else {
-        await createMutation.mutateAsync(input);
+        if (activeWorkspaceId === null) {
+          throw new Error('Workspace aktif belum siap.');
+        }
+        await createMutation.mutateAsync({ ...input, workspace_id: activeWorkspaceId });
       }
       setDialogState(null);
       setActionMessage(null);
@@ -115,6 +252,51 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         await refreshAfter404();
       }
       throw err;
+    }
+  }
+
+  async function handleAddWorkspace(name: string) {
+    try {
+      const result = await createWorkspaceMutation.mutateAsync({ name });
+      await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      selectWorkspace(result.item.id);
+    } catch (err) {
+      throw new Error(workspaceErrorMessage(err, 'save'));
+    }
+  }
+
+  async function handleRenameWorkspace(id: number, name: string) {
+    try {
+      await updateWorkspaceMutation.mutateAsync({ id, name });
+      await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      }
+      throw new Error(workspaceErrorMessage(err, 'save'));
+    }
+  }
+
+  async function handleDeleteWorkspace() {
+    if (!deleteWorkspaceTarget) return;
+    const target = deleteWorkspaceTarget;
+    setActionMessage(null);
+    try {
+      await deleteWorkspaceMutation.mutateAsync(target.id);
+      setDeleteWorkspaceTarget(null);
+      const remaining = workspaces.filter((workspace) => workspace.id !== target.id);
+      await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      if (activeWorkspaceId === target.id && remaining[0]) {
+        selectWorkspace(remaining[0].id);
+      }
+    } catch (err) {
+      setDeleteWorkspaceTarget(null);
+      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+        setActionMessage(workspaceErrorMessage(err, 'delete'));
+        await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      } else {
+        setActionMessage(err instanceof ApiError ? err.message : 'Gagal menghapus workspace. Coba lagi.');
+      }
     }
   }
 
@@ -165,12 +347,26 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             aria-pressed={priority === option.value}
             onClick={() => setPriority(option.value)}
           >
-            {option.label} <span className="pill-count">{filterCounts[option.value] ?? 0}</span>
+            {option.label} <span className="pill-count tabular-nums">{filterCount(option.value)}</span>
           </button>
         ))}
       </div>
     );
   }
+
+  const workspacePanelProps = {
+    workspaces,
+    activeId: activeWorkspaceId,
+    offline: !online,
+    busy: workspaceBusy,
+    onSelect: (workspace: Workspace) => selectWorkspace(workspace.id),
+    onAdd: handleAddWorkspace,
+    onRename: handleRenameWorkspace,
+    onDelete: (workspace: Workspace) => {
+      setActionMessage(null);
+      setDeleteWorkspaceTarget(workspace);
+    },
+  };
 
   return (
     <div className="app">
@@ -197,32 +393,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           <span>Tambah Tugas</span>
         </button>
 
-        <nav className="sidebar-nav" aria-label="Navigasi papan">
-          <p className="nav-label">Papan</p>
-          <div className="nav-item active" aria-current="page">
-            <BoardIcon size={16} />
-            <span>Papan Kanban</span>
-          </div>
-
-          <p className="nav-label nav-label-spaced">Filter cepat</p>
-          <div className="quick-filters" role="group" aria-label="Filter prioritas cepat">
-            {FILTER_ORDER.map((option) => (
-              <button
-                key={option.value || 'semua'}
-                type="button"
-                className="filter-nav"
-                aria-pressed={priority === option.value}
-                onClick={() => setPriority(option.value)}
-              >
-                <span className="filter-nav-main">
-                  <span className="filter-dot" data-tone={option.value || 'semua'} aria-hidden="true" />
-                  <span>{option.label}</span>
-                </span>
-                <span className="filter-count">{filterCounts[option.value] ?? 0}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
+        <WorkspacePanel variant="desktop" {...workspacePanelProps} />
 
         <div className="sidebar-footer">
           <span className="session-note">
@@ -239,89 +410,96 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       <div className="workspace">
         <header className="topbar-desktop">
           <div className="topbar-row">
-            <h1 className="page-title">Papan Tugas</h1>
-            <span className="page-meta">{items.length} tugas</span>
+            <div className="page-heading">
+              <p className="page-kicker">Papan Tugas</p>
+              <h1 className="page-title">{activeWorkspace?.name ?? 'Papan Tugas'}</h1>
+            </div>
+            <span className="page-meta tabular-nums">{totalTasks} tugas</span>
           </div>
           <div className="toolbar" role="search">
-            <label className="search-field">
-              <span className="sr-only">Cari tugas</span>
+            <div className="search-field">
+              <label className="sr-only" htmlFor="search-desktop">
+                Cari judul atau deskripsi
+              </label>
               <SearchIcon size={16} />
               <input
+                id="search-desktop"
                 type="search"
                 placeholder="Cari judul atau deskripsi..."
                 autoComplete="off"
                 value={q}
                 onChange={(event) => setQ(event.target.value)}
               />
-            </label>
+              {q.length > 0 && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Hapus pencarian"
+                  onClick={() => setQ('')}
+                >
+                  ×
+                </button>
+              )}
+            </div>
             <span className="toolbar-label">Prioritas</span>
             {renderFilters('Filter prioritas')}
           </div>
         </header>
 
         <header className="mobile-header">
-          <div className="mobile-topbar">
-            <p className="mobile-title">Papan Tugas</p>
-            <div className="mobile-actions">
-              <button
-                type="button"
-                className="mobile-icon-btn"
-                aria-label="Cari dan filter tugas"
-                aria-expanded={showMobileSearch}
-                aria-controls="mobile-search-row"
-                onClick={() => setShowMobileSearch((value) => !value)}
-              >
-                <SearchIcon size={18} />
-              </button>
-              <button
-                type="button"
-                className="mobile-icon-btn"
-                aria-label="Keluar"
-                title="Keluar"
-                onClick={onLogout}
-                disabled={!online || loggingOut}
-              >
-                <LogoutIcon size={17} />
-              </button>
-              <button
-                type="button"
-                className="mobile-icon-btn primary"
-                aria-label="Tambah tugas"
-                disabled={!online}
-                onClick={() => setDialogState({ mode: 'create', status: 'belum' })}
-              >
-                <PlusIcon size={18} />
-              </button>
-            </div>
+          <div className="mobile-row1">
+            <button
+              type="button"
+              className="mobile-ws-trigger"
+              aria-label="Pilih workspace"
+              aria-haspopup="dialog"
+              aria-expanded={workspaceSheetOpen}
+              aria-controls="workspace-sheet"
+              onClick={() => {
+                setFilterSheetOpen(false);
+                setWorkspaceSheetOpen(true);
+              }}
+            >
+              <FolderIcon size={18} />
+              <span className="mobile-ws-name">{activeWorkspace?.name ?? 'Workspace'}</span>
+              <ChevronDownIcon size={14} />
+            </button>
+            <span className="mobile-count tabular-nums">{totalTasks} tugas</span>
           </div>
-          {showMobileSearch ? (
-            <div className="mobile-search-row" id="mobile-search-row">
-              <label className="search-field">
-                <span className="sr-only">Cari tugas</span>
-                <SearchIcon size={16} />
-                <input
-                  type="search"
-                  placeholder="Cari tugas..."
-                  autoComplete="off"
-                  value={q}
-                  onChange={(event) => setQ(event.target.value)}
-                />
+          <div className="mobile-search-row">
+            <div className="search-field">
+              <label className="sr-only" htmlFor="search-mobile">
+                Cari judul atau deskripsi
               </label>
+              <SearchIcon size={16} />
+              <input
+                id="search-mobile"
+                type="search"
+                placeholder="Cari judul atau deskripsi..."
+                autoComplete="off"
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+              />
+              {q.length > 0 && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Hapus pencarian"
+                  onClick={() => setQ('')}
+                >
+                  ×
+                </button>
+              )}
             </div>
-          ) : null}
-          <div className="mobile-filters" role="group" aria-label="Filter prioritas mobile">
-            {FILTER_ORDER.map((option) => (
-              <button
-                key={option.value || 'semua'}
-                type="button"
-                className="filter-pill"
-                aria-pressed={priority === option.value}
-                onClick={() => setPriority(option.value)}
-              >
-                {option.label} <span className="pill-count">{filterCounts[option.value] ?? 0}</span>
-              </button>
-            ))}
           </div>
+          {priority !== '' && (
+            <div className="mobile-filter-row">
+              <button type="button" className="mobile-filter-chip" onClick={() => setPriority('')}>
+                <span>Prioritas: {PRIORITY_LABEL[priority]}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          )}
         </header>
 
         <main className="board-wrap">
@@ -349,7 +527,21 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             </div>
           )}
 
-          {tasksQuery.isPending ? (
+          {workspacesQuery.isError && (
+            <div className="banner banner-danger" role="alert">
+              <AlertTriangle size={16} strokeWidth={1.9} aria-hidden="true" />
+              <p>
+                {workspacesQuery.error instanceof ApiError
+                  ? workspacesQuery.error.message
+                  : 'Gagal memuat daftar workspace. Coba lagi.'}
+              </p>
+              <button type="button" className="btn-secondary" onClick={() => workspacesQuery.refetch()}>
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {tasksQuery.isPending && !workspacesQuery.isError ? (
             <div className="board" aria-busy="true" data-testid="board-loading">
               {STATUS_ORDER.map((status) => (
                 <section className="column" key={status} data-status={status} aria-label={`Memuat kolom ${STATUS_LABEL[status]}`}>
@@ -361,7 +553,8 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             </div>
           ) : (
             <>
-              {tasksQuery.isError && (
+              {tasksQuery.isError &&
+                !(tasksQuery.error instanceof ApiError && tasksQuery.error.status === 404) && (
                 <div className="banner banner-danger" role="alert">
                   <AlertTriangle size={16} strokeWidth={1.9} aria-hidden="true" />
                   <p>{tasksError}</p>
@@ -374,7 +567,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               {tasksQuery.data && isFiltered && items.length === 0 ? (
                 <div className="board-empty">
                   <div className="board-empty-icon" aria-hidden="true">
-                    <SearchIcon size={22} />
+                    <SearchEmptyIcon size={22} />
                   </div>
                   <h2>Tidak ada tugas yang cocok</h2>
                   <p>Coba kata kunci lain atau kembalikan filter prioritas ke Semua.</p>
@@ -415,7 +608,9 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                       {grouped[status].length === 0 ? (
                         <div className="column-empty">
                           <strong>Belum ada tugas</strong>
-                          <p>Tambahkan tugas baru atau ubah filter prioritas.</p>
+                          {totalTasks === 0
+                            ? 'Tambah tugas lewat tombol +'
+                            : 'Tidak ada tugas yang cocok di kolom ini.'}
                         </div>
                       ) : (
                         <div className="cards">
@@ -431,16 +626,6 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                           ))}
                         </div>
                       )}
-
-                      <button
-                        type="button"
-                        className="mobile-column-add"
-                        disabled={!online}
-                        onClick={() => setDialogState({ mode: 'create', status })}
-                      >
-                        <PlusIcon size={15} />
-                        <span>Tambah tugas</span>
-                      </button>
                     </section>
                   ))}
                 </section>
@@ -450,12 +635,77 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         </main>
       </div>
 
+      <nav className="mobile-bottom-nav" aria-label="Navigasi mobile">
+        <button
+          type="button"
+          className="bottom-nav-item"
+          aria-current={anySheetOpen ? undefined : 'page'}
+          onClick={() => {
+            setWorkspaceSheetOpen(false);
+            setFilterSheetOpen(false);
+          }}
+        >
+          <BoardIcon size={20} />
+          <span>Papan</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item"
+          aria-expanded={workspaceSheetOpen}
+          aria-controls="workspace-sheet"
+          onClick={() => {
+            setFilterSheetOpen(false);
+            setWorkspaceSheetOpen((open) => !open);
+          }}
+        >
+          <FolderIcon size={20} />
+          <span>Workspace</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item primary"
+          disabled={!online}
+          onClick={() => {
+            setWorkspaceSheetOpen(false);
+            setFilterSheetOpen(false);
+            setDialogState({ mode: 'create', status: 'belum' });
+          }}
+        >
+          <PlusIcon size={20} />
+          <span>+ Tambah</span>
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item"
+          aria-expanded={filterSheetOpen}
+          aria-controls="filter-sheet"
+          onClick={() => {
+            setWorkspaceSheetOpen(false);
+            setFilterSheetOpen((open) => !open);
+          }}
+        >
+          <FilterIcon size={20} />
+          <span>Filter</span>
+          {priority !== '' && <span className="bottom-nav-dot" aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className="bottom-nav-item logout"
+          onClick={onLogout}
+          disabled={!online || loggingOut}
+        >
+          <LogoutIcon size={20} />
+          <span>Keluar</span>
+        </button>
+      </nav>
+
       {dialogState && (
         <TaskFormDialog
           key={dialogState.mode === 'edit' ? `edit-${dialogState.task.id}` : `create-${dialogState.status}`}
           open
           task={dialogState.mode === 'edit' ? dialogState.task : null}
           defaultStatus={dialogState.mode === 'create' ? dialogState.status : 'belum'}
+          workspaceName={activeWorkspace?.name ?? ''}
           offline={!online}
           onClose={() => setDialogState(null)}
           onSubmit={handleFormSubmit}
@@ -469,6 +719,142 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />
+
+      <Dialog.Root
+        open={workspaceSheetOpen}
+        onOpenChange={(open) => {
+          if (!open) setWorkspaceSheetOpen(false);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content id="workspace-sheet" className="sheet sheet-compact" aria-modal="true">
+            <div className="sheet-handle-wrap" aria-hidden="true">
+              <div className="sheet-handle" />
+            </div>
+            <header className="sheet-head-simple">
+              <Dialog.Title className="sheet-title">Workspace</Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="sheet-close" aria-label="Tutup daftar workspace">
+                  <CloseIcon size={18} />
+                </button>
+              </Dialog.Close>
+            </header>
+            <Dialog.Description className="sr-only">
+              Daftar dan pengelolaan workspace.
+            </Dialog.Description>
+            <div className="sheet-list">
+              <WorkspacePanel variant="sheet" {...workspacePanelProps} />
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={filterSheetOpen}
+        onOpenChange={(open) => {
+          if (!open) setFilterSheetOpen(false);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content id="filter-sheet" className="sheet sheet-compact" aria-modal="true">
+            <div className="sheet-handle-wrap" aria-hidden="true">
+              <div className="sheet-handle" />
+            </div>
+            <header className="sheet-head-simple">
+              <Dialog.Title className="sheet-title">Filter Prioritas</Dialog.Title>
+              <div className="sheet-head-actions">
+                {priority !== '' && (
+                  <button
+                    type="button"
+                    className="sheet-reset-btn"
+                    onClick={() => {
+                      setPriority('');
+                      setFilterSheetOpen(false);
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+                <Dialog.Close asChild>
+                  <button type="button" className="sheet-close" aria-label="Tutup filter prioritas">
+                    <CloseIcon size={18} />
+                  </button>
+                </Dialog.Close>
+              </div>
+            </header>
+            <Dialog.Description className="sr-only">Pilih filter prioritas tugas.</Dialog.Description>
+            <div className="sheet-list" role="group" aria-label="Pilih filter prioritas">
+              {FILTER_ORDER.map((option) => (
+                <button
+                  key={option.value || 'semua'}
+                  type="button"
+                  className="filter-sheet-opt"
+                  aria-pressed={priority === option.value}
+                  onClick={() => {
+                    setPriority(option.value);
+                    setFilterSheetOpen(false);
+                  }}
+                >
+                  <span className="opt-left">
+                    <span className="filter-dot" data-tone={option.value || 'semua'} aria-hidden="true" />
+                    <span>{option.label}</span>
+                  </span>{' '}
+                  <span className="opt-right">
+                    <span className="opt-count tabular-nums">{filterCount(option.value)}</span>
+                    <span className="opt-check" aria-hidden="true">
+                      <CheckIcon size={16} />
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={deleteWorkspaceTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleteWorkspaceMutation.isPending) setDeleteWorkspaceTarget(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content className="modal modal-confirm" aria-modal="true" role="alertdialog">
+            <div className="modal-body confirm-body">
+              <div className="modal-icon danger" aria-hidden="true">
+                <TrashIcon size={17} />
+              </div>
+              <Dialog.Title className="modal-title">Hapus workspace?</Dialog.Title>
+              <Dialog.Description className="confirm-desc">
+                {deleteWorkspaceTarget
+                  ? `Workspace "${deleteWorkspaceTarget.name}" akan dihapus permanen.`
+                  : ''}
+              </Dialog.Description>
+            </div>
+            <footer className="modal-foot">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDeleteWorkspaceTarget(null)}
+                disabled={deleteWorkspaceMutation.isPending}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => void handleDeleteWorkspace()}
+                disabled={!online || deleteWorkspaceMutation.isPending}
+              >
+                {deleteWorkspaceMutation.isPending ? 'Menghapus...' : 'Hapus'}
+              </button>
+            </footer>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

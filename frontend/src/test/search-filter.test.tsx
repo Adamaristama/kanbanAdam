@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import type { Task } from '../lib/types';
-import { jsonResponse, mockFetch, setPath, task } from './helpers';
+import { countsOf, jsonResponse, mockFetch, setPath, task } from './helpers';
 
 const allTasks: Task[] = [
   task({ id: 1, title: 'Rapat tim', description: 'Agenda mingguan', status: 'belum', priority: 'tinggi' }),
@@ -27,16 +27,22 @@ describe('pencarian dan filter prioritas', () => {
     const user = userEvent.setup();
     const fetchMock = mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') {
+        return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: allTasks.length }] });
+      }
       if (url.startsWith('/api/tasks?')) {
         const parsed = new URL(url, 'http://localhost');
+        const workspaceId = Number(parsed.searchParams.get('workspace_id'));
         const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
         const priority = parsed.searchParams.get('priority') ?? '';
-        const filtered = allTasks.filter(
+        const workspaceTasks = allTasks.filter((item) => item.workspace_id === workspaceId);
+        const searched = workspaceTasks.filter(
           (item) =>
-            (!q || item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)) &&
-            (!priority || item.priority === priority)
+            !q || item.title.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)
         );
-        return jsonResponse({ items: filtered });
+        const counts = countsOf(searched);
+        const filtered = searched.filter((item) => !priority || item.priority === priority);
+        return jsonResponse({ items: filtered, counts });
       }
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -44,23 +50,24 @@ describe('pencarian dan filter prioritas', () => {
     render(<App />);
     await screen.findByText('Rapat tim');
 
-    fireEvent.change(screen.getByPlaceholderText('Cari judul atau deskripsi...'), {
+    const searchRegion = screen.getByRole('search');
+    fireEvent.change(within(searchRegion).getByPlaceholderText('Cari judul atau deskripsi...'), {
       target: { value: 'Rapat' },
     });
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=Rapat&priority=');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=');
     });
 
     const topbarFilters = screen.getByRole('group', { name: 'Filter prioritas' });
     await user.click(within(topbarFilters).getByRole('button', { name: /Tinggi/ }));
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=Rapat&priority=tinggi');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=Rapat&priority=tinggi');
     });
     expect(await screen.findByText('Rapat tim')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText('Cari judul atau deskripsi...'), {
+    fireEvent.change(within(searchRegion).getByPlaceholderText('Cari judul atau deskripsi...'), {
       target: { value: 'Tidak ada' },
     });
 
@@ -68,9 +75,9 @@ describe('pencarian dan filter prioritas', () => {
     await user.click(screen.getByRole('button', { name: 'Reset pencarian & filter' }));
 
     await waitFor(() => {
-      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?q=&priority=');
+      expect(taskCalls(fetchMock).at(-1)).toBe('/api/tasks?workspace_id=1&q=&priority=');
     });
-    expect(screen.getByPlaceholderText('Cari judul atau deskripsi...')).toHaveValue('');
+    expect(within(searchRegion).getByPlaceholderText('Cari judul atau deskripsi...')).toHaveValue('');
     expect(await screen.findByText('Rapat tim')).toBeInTheDocument();
   });
 });

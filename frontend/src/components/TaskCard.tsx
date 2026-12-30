@@ -45,7 +45,7 @@ export function TaskCard({ task, disabled, onMove, onEdit, onDelete }: TaskCardP
         <div className="task-action-buttons">
           <button
             type="button"
-            className="text-btn"
+            className="card-btn"
             aria-label={`Ubah ${task.title}`}
             onClick={() => onEdit(task)}
             disabled={disabled}
@@ -55,7 +55,7 @@ export function TaskCard({ task, disabled, onMove, onEdit, onDelete }: TaskCardP
           </button>
           <button
             type="button"
-            className="text-btn danger"
+            className="card-btn danger"
             aria-label={`Hapus ${task.title}`}
             onClick={() => onDelete(task)}
             disabled={disabled}

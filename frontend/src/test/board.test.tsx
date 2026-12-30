@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import type { Task } from '../lib/types';
-import { jsonResponse, mockFetch, noContentResponse, requestBody, setPath, task } from './helpers';
+import { countsOf, jsonResponse, mockFetch, noContentResponse, requestBody, setPath, task } from './helpers';
 
 function seedTasks(): Task[] {
   return [
@@ -15,11 +15,22 @@ function seedTasks(): Task[] {
   ];
 }
 
+function workspacesResponse(tasks: Task[]) {
+  return jsonResponse({
+    items: [
+      { id: 1, name: 'Pribadi', task_count: tasks.length },
+      { id: 2, name: 'Pekerjaan', task_count: 0 },
+    ],
+  });
+}
+
 function authAndTasks(getTasks: () => Task[]) {
   return mockFetch((url, init) => {
     if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+    if (url === '/api/workspaces') return workspacesResponse(getTasks());
     if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-      return jsonResponse({ items: getTasks() });
+      const tasks = getTasks();
+      return jsonResponse({ items: tasks, counts: countsOf(tasks) });
     }
     return jsonResponse({ error: 'not found' }, 404);
   });
@@ -36,7 +47,7 @@ describe('papan dan CRUD tugas', () => {
     authAndTasks(() => tasks);
 
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
     expect(await screen.findByText('Susun rencana')).toBeInTheDocument();
 
     expect(screen.getByRole('heading', { name: 'Belum' })).toBeInTheDocument();
@@ -57,13 +68,15 @@ describe('papan dan CRUD tugas', () => {
     const tasks = seedTasks();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
       }
       if (url === '/api/tasks' && init?.method === 'POST') {
         const body = requestBody(init);
         const created = task({
           id: 10,
+          workspace_id: Number(body.workspace_id),
           title: String(body.title),
           description: String(body.description),
           status: body.status as Task['status'],
@@ -95,6 +108,7 @@ describe('papan dan CRUD tugas', () => {
     );
     expect(postCall).toBeTruthy();
     expect(requestBody(postCall?.[1])).toEqual({
+      workspace_id: 1,
       title: 'Tugas baru',
       description: 'Detail singkat',
       status: 'berjalan',
@@ -108,7 +122,7 @@ describe('papan dan CRUD tugas', () => {
     authAndTasks(() => []);
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Papan Tugas' });
+    await screen.findByRole('heading', { name: 'Pribadi' });
     await user.click(screen.getByRole('button', { name: 'Tambah Tugas' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Judul tugas')).toHaveFocus());
@@ -132,8 +146,8 @@ describe('papan dan CRUD tugas', () => {
       authAndTasks(() => []);
 
       render(<App />);
-      await screen.findByRole('heading', { name: 'Papan Tugas' });
-      await user.click(screen.getByRole('button', { name: 'Tambah tugas' }));
+      await screen.findByRole('heading', { name: 'Pribadi' });
+      await user.click(screen.getByRole('button', { name: '+ Tambah' }));
       expect(await screen.findByRole('dialog')).toBeInTheDocument();
       await waitFor(() => expect(screen.getByLabelText('Judul tugas')).toHaveFocus());
     } finally {
@@ -146,8 +160,9 @@ describe('papan dan CRUD tugas', () => {
     const tasks = seedTasks();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
       }
       const patchMatch = url.match(/^\/api\/tasks\/(\d+)$/);
       if (patchMatch && init?.method === 'PATCH') {
@@ -206,8 +221,9 @@ describe('papan dan CRUD tugas', () => {
     const tasks = seedTasks();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
-        return jsonResponse({ items: tasks });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
       }
       if (url === '/api/tasks/2' && init?.method === 'DELETE') {
         const index = tasks.findIndex((item) => item.id === 2);
@@ -237,9 +253,10 @@ describe('papan dan CRUD tugas', () => {
     let getCount = 0;
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
-        return jsonResponse({ items: tasks });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
       }
       if (url === '/api/tasks/2' && init?.method === 'DELETE') {
         return jsonResponse({ error: 'not found' }, 404);
@@ -265,9 +282,10 @@ describe('papan dan CRUD tugas', () => {
     let getCount = 0;
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
-        return jsonResponse({ items: tasks });
+        return jsonResponse({ items: tasks, counts: countsOf(tasks) });
       }
       if (url === '/api/tasks/1' && init?.method === 'PATCH') {
         return jsonResponse({ error: 'not found' }, 404);

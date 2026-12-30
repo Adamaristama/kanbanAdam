@@ -35,6 +35,24 @@ export function BoardIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function FolderIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9Z" />
+    </svg>
+  );
+}
+
+export function FilterIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M4 6h16" />
+      <path d="M7 12h10" />
+      <path d="M10 18h4" />
+    </svg>
+  );
+}
+
 export function PlusIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} {...base}>
@@ -49,6 +67,16 @@ export function SearchIcon({ size = 16 }: IconProps) {
     <svg width={size} height={size} {...base}>
       <circle cx="11" cy="11" r="6.5" />
       <path d="m16 16 4 4" />
+    </svg>
+  );
+}
+
+export function SearchEmptyIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4 4" />
+      <path d="M8.5 11h5" />
     </svg>
   );
 }

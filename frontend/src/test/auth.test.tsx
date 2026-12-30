@@ -18,7 +18,8 @@ describe('alur autentikasi', () => {
       if (url === '/api/auth/login' && init?.method === 'POST') {
         return jsonResponse({ authenticated: true, username: 'demo' });
       }
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       return jsonResponse({ error: 'not found' }, 404);
     });
 
@@ -30,7 +31,7 @@ describe('alur autentikasi', () => {
     await user.click(screen.getByRole('button', { name: 'Masuk' }));
 
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
 
     const loginCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/auth/login');
     expect(loginCall).toBeTruthy();
@@ -47,7 +48,8 @@ describe('alur autentikasi', () => {
       if (url === '/api/auth/login' && init?.method === 'POST') {
         return jsonResponse({ error: 'gagal' }, loginStatus);
       }
-      return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
     });
 
     render(<App />);
@@ -68,7 +70,8 @@ describe('alur autentikasi', () => {
     const user = userEvent.setup();
     const fetchMock = mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ error: 'unauthorized' }, 401);
-      return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
     });
 
     render(<App />);
@@ -83,6 +86,7 @@ describe('alur autentikasi', () => {
     setPath('/');
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ error: 'unauthorized' }, 401);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -98,13 +102,14 @@ describe('alur autentikasi', () => {
     const user = userEvent.setup();
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') return noContentResponse();
       return jsonResponse({ error: 'not found' }, 404);
     });
 
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
 
     const logoutButtons = screen.getAllByRole('button', { name: 'Keluar' });
     await user.click(logoutButtons[0]);
@@ -123,7 +128,8 @@ describe('alur autentikasi', () => {
     let resolveLogout: (response: Response) => void = () => undefined;
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') {
         return new Promise<Response>((resolve) => {
           resolveLogout = resolve;
@@ -133,7 +139,7 @@ describe('alur autentikasi', () => {
     });
 
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
     const logoutButtons = screen.getAllByRole('button', { name: 'Keluar' });
     await user.click(logoutButtons[0]);
 
@@ -155,19 +161,20 @@ describe('alur autentikasi', () => {
     const user = userEvent.setup();
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') return jsonResponse({ error: 'internal' }, 500);
       return jsonResponse({ error: 'not found' }, 404);
     });
 
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
     const logoutButtons = screen.getAllByRole('button', { name: 'Keluar' });
     await user.click(logoutButtons[0]);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Sesi server belum diputus');
     expect(window.location.pathname).toBe('/');
-    expect(screen.getByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
   });
 
   it('hasil getMe lama diabaikan setelah login berhasil', async () => {
@@ -183,7 +190,8 @@ describe('alur autentikasi', () => {
       if (url === '/api/auth/login' && init?.method === 'POST') {
         return jsonResponse({ authenticated: true, username: 'demo' });
       }
-      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [] });
+      if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       return jsonResponse({ error: 'not found' }, 404);
     });
 
@@ -192,7 +200,7 @@ describe('alur autentikasi', () => {
     await user.type(screen.getByLabelText('Username'), 'demo');
     await user.type(screen.getByLabelText('Password'), 'rahasia-dummy');
     await user.click(screen.getByRole('button', { name: 'Masuk' }));
-    expect(await screen.findByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
 
     await act(async () => {
       resolveMe(jsonResponse({ error: 'unauthorized' }, 401));
@@ -200,7 +208,7 @@ describe('alur autentikasi', () => {
     });
 
     expect(window.location.pathname).toBe('/');
-    expect(screen.getByRole('heading', { name: 'Papan Tugas' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pribadi' })).toBeInTheDocument();
     expect(screen.getAllByText('Belum ada tugas')).toHaveLength(3);
   });
 });

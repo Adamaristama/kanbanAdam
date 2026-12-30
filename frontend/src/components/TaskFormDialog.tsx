@@ -17,6 +17,7 @@ interface TaskFormDialogProps {
   open: boolean;
   task: Task | null;
   defaultStatus: TaskStatus;
+  workspaceName?: string;
   offline: boolean;
   onClose: () => void;
   onSubmit: (input: TaskInput) => Promise<void>;
@@ -42,6 +43,7 @@ export function TaskFormDialog({
   open,
   task,
   defaultStatus,
+  workspaceName,
   offline,
   onClose,
   onSubmit,
@@ -152,7 +154,7 @@ export function TaskFormDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         {isMobile ? (
-          <Dialog.Content className="sheet" aria-modal="true" onOpenAutoFocus={focusTitleInput}>
+          <Dialog.Content className="sheet sheet-task" aria-modal="true" onOpenAutoFocus={focusTitleInput}>
             <div className="sheet-handle-wrap" aria-hidden="true">
               <div className="sheet-handle" />
             </div>
@@ -237,7 +239,10 @@ export function TaskFormDialog({
                 <div className="modal-icon" aria-hidden="true">
                   <PlusIcon size={17} />
                 </div>
-                <Dialog.Title className="modal-title">{dialogTitle}</Dialog.Title>
+                <div>
+                  <Dialog.Title className="modal-title">{dialogTitle}</Dialog.Title>
+                  {workspaceName ? <p className="modal-sub">{workspaceName}</p> : null}
+                </div>
               </div>
               <Dialog.Close asChild>
                 <button type="button" className="modal-close" aria-label="Tutup dialog" disabled={submitting}>
