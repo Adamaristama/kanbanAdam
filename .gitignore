@@ -54,3 +54,6 @@ tmp/
 # Dokumentasi internal
 docs/
 report_docs/
+
+# Screenshot bug lokal
+design/bug/
