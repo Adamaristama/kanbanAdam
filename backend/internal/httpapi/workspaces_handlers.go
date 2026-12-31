@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -84,6 +85,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	qtx := s.queries.WithTx(tx)
 
 	var templateCols []workspaceTemplateColumn
+	var templateFields []workspaceTemplateCustomField
 	if req.TemplateID != nil {
 		tpl, err := qtx.GetWorkspaceTemplate(r.Context(), *req.TemplateID)
 		if err != nil {
@@ -98,6 +100,12 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		templateCols, err = parseTemplateColumns(tpl.ColumnsJson)
 		if err != nil {
 			s.logDBError("decode_workspace_template_columns", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		templateFields, err = parseTemplateCustomFields(tpl.CustomFieldsJson)
+		if err != nil {
+			s.logDBError("decode_workspace_template_custom_fields", err)
 			writeError(w, http.StatusInternalServerError, "kesalahan internal")
 			return
 		}
@@ -128,6 +136,30 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 				IsDone:      c.IsDone,
 			}); err != nil {
 				s.logDBError("create_template_columns", err)
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+		}
+		for i, f := range templateFields {
+			options := f.Options
+			if options == nil {
+				options = []string{}
+			}
+			optionsJSON, err := json.Marshal(options)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+			if err := qtx.CreateCustomFieldAtPosition(r.Context(), db.CreateCustomFieldAtPositionParams{
+				WorkspaceID: ws.ID,
+				Name:        f.Name,
+				FieldType:   f.FieldType,
+				Prefix:      f.Prefix,
+				OptionsJson: optionsJSON,
+				Position:    int32((i + 1) * 10),
+				ShowOnCard:  f.ShowOnCard,
+			}); err != nil {
+				s.logDBError("create_template_custom_fields", err)
 				writeError(w, http.StatusInternalServerError, "kesalahan internal")
 				return
 			}

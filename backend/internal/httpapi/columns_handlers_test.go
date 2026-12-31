@@ -55,7 +55,7 @@ func TestMigration004UpgradeV12(t *testing.T) {
 	ctx := context.Background()
 
 	for _, stmt := range []string{
-		"DROP TABLE IF EXISTS card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE",
+		"DROP TABLE IF EXISTS card_templates, workspace_templates, task_custom_field_values, workspace_custom_fields, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE",
 	} {
 		if _, err := testPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("bersihkan skema: %v", err)
@@ -97,8 +97,8 @@ func TestMigration004UpgradeV12(t *testing.T) {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 5 {
-		t.Errorf("schema_migrations=%d want=5", applied)
+	if applied != 6 {
+		t.Errorf("schema_migrations=%d want=6", applied)
 	}
 	var statusCol int64
 	if err := testPool.QueryRow(ctx,

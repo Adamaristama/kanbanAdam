@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countCardTemplates = `-- name: CountCardTemplates :one
@@ -57,24 +59,36 @@ func (q *Queries) CreateCardTemplate(ctx context.Context, arg CreateCardTemplate
 }
 
 const createWorkspaceTemplate = `-- name: CreateWorkspaceTemplate :one
-INSERT INTO workspace_templates (name, is_builtin, columns_json)
-VALUES ($1, false, $2)
-RETURNING id, name, is_builtin, columns_json, created_at, updated_at
+INSERT INTO workspace_templates (name, is_builtin, columns_json, custom_fields_json)
+VALUES ($1, false, $2, $3)
+RETURNING id, name, is_builtin, columns_json, custom_fields_json, created_at, updated_at
 `
 
 type CreateWorkspaceTemplateParams struct {
-	Name        string
-	ColumnsJson []byte
+	Name             string
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
 }
 
-func (q *Queries) CreateWorkspaceTemplate(ctx context.Context, arg CreateWorkspaceTemplateParams) (WorkspaceTemplate, error) {
-	row := q.db.QueryRow(ctx, createWorkspaceTemplate, arg.Name, arg.ColumnsJson)
-	var i WorkspaceTemplate
+type CreateWorkspaceTemplateRow struct {
+	ID               int64
+	Name             string
+	IsBuiltin        bool
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) CreateWorkspaceTemplate(ctx context.Context, arg CreateWorkspaceTemplateParams) (CreateWorkspaceTemplateRow, error) {
+	row := q.db.QueryRow(ctx, createWorkspaceTemplate, arg.Name, arg.ColumnsJson, arg.CustomFieldsJson)
+	var i CreateWorkspaceTemplateRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.IsBuiltin,
 		&i.ColumnsJson,
+		&i.CustomFieldsJson,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -130,19 +144,30 @@ func (q *Queries) GetCardTemplate(ctx context.Context, id int64) (CardTemplate, 
 }
 
 const getWorkspaceTemplate = `-- name: GetWorkspaceTemplate :one
-SELECT id, name, is_builtin, columns_json, created_at, updated_at
+SELECT id, name, is_builtin, columns_json, custom_fields_json, created_at, updated_at
 FROM workspace_templates
 WHERE id = $1
 `
 
-func (q *Queries) GetWorkspaceTemplate(ctx context.Context, id int64) (WorkspaceTemplate, error) {
+type GetWorkspaceTemplateRow struct {
+	ID               int64
+	Name             string
+	IsBuiltin        bool
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) GetWorkspaceTemplate(ctx context.Context, id int64) (GetWorkspaceTemplateRow, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceTemplate, id)
-	var i WorkspaceTemplate
+	var i GetWorkspaceTemplateRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.IsBuiltin,
 		&i.ColumnsJson,
+		&i.CustomFieldsJson,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -185,25 +210,36 @@ func (q *Queries) ListCardTemplates(ctx context.Context) ([]CardTemplate, error)
 }
 
 const listWorkspaceTemplates = `-- name: ListWorkspaceTemplates :many
-SELECT id, name, is_builtin, columns_json, created_at, updated_at
+SELECT id, name, is_builtin, columns_json, custom_fields_json, created_at, updated_at
 FROM workspace_templates
 ORDER BY is_builtin DESC, id ASC
 `
 
-func (q *Queries) ListWorkspaceTemplates(ctx context.Context) ([]WorkspaceTemplate, error) {
+type ListWorkspaceTemplatesRow struct {
+	ID               int64
+	Name             string
+	IsBuiltin        bool
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) ListWorkspaceTemplates(ctx context.Context) ([]ListWorkspaceTemplatesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceTemplates)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []WorkspaceTemplate
+	var items []ListWorkspaceTemplatesRow
 	for rows.Next() {
-		var i WorkspaceTemplate
+		var i ListWorkspaceTemplatesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.IsBuiltin,
 			&i.ColumnsJson,
+			&i.CustomFieldsJson,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -265,25 +301,43 @@ const updateWorkspaceTemplate = `-- name: UpdateWorkspaceTemplate :one
 UPDATE workspace_templates
 SET name = $2,
     columns_json = $3,
+    custom_fields_json = $4,
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, is_builtin, columns_json, created_at, updated_at
+RETURNING id, name, is_builtin, columns_json, custom_fields_json, created_at, updated_at
 `
 
 type UpdateWorkspaceTemplateParams struct {
-	ID          int64
-	Name        string
-	ColumnsJson []byte
+	ID               int64
+	Name             string
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
 }
 
-func (q *Queries) UpdateWorkspaceTemplate(ctx context.Context, arg UpdateWorkspaceTemplateParams) (WorkspaceTemplate, error) {
-	row := q.db.QueryRow(ctx, updateWorkspaceTemplate, arg.ID, arg.Name, arg.ColumnsJson)
-	var i WorkspaceTemplate
+type UpdateWorkspaceTemplateRow struct {
+	ID               int64
+	Name             string
+	IsBuiltin        bool
+	ColumnsJson      []byte
+	CustomFieldsJson []byte
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) UpdateWorkspaceTemplate(ctx context.Context, arg UpdateWorkspaceTemplateParams) (UpdateWorkspaceTemplateRow, error) {
+	row := q.db.QueryRow(ctx, updateWorkspaceTemplate,
+		arg.ID,
+		arg.Name,
+		arg.ColumnsJson,
+		arg.CustomFieldsJson,
+	)
+	var i UpdateWorkspaceTemplateRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.IsBuiltin,
 		&i.ColumnsJson,
+		&i.CustomFieldsJson,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

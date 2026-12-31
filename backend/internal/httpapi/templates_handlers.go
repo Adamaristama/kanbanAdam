@@ -26,11 +26,20 @@ type cardTemplateResponse struct {
 	ChecklistItems []string `json:"checklist_items"`
 }
 
+type workspaceTemplateCustomField struct {
+	Name       string   `json:"name"`
+	FieldType  string   `json:"field_type"`
+	Prefix     string   `json:"prefix"`
+	Options    []string `json:"options"`
+	ShowOnCard bool     `json:"show_on_card"`
+}
+
 type workspaceTemplateResponse struct {
-	ID        int64                     `json:"id"`
-	Name      string                    `json:"name"`
-	IsBuiltin bool                      `json:"is_builtin"`
-	Columns   []workspaceTemplateColumn `json:"columns"`
+	ID           int64                          `json:"id"`
+	Name         string                         `json:"name"`
+	IsBuiltin    bool                           `json:"is_builtin"`
+	Columns      []workspaceTemplateColumn      `json:"columns"`
+	CustomFields []workspaceTemplateCustomField `json:"custom_fields"`
 }
 
 type cardTemplateCreateRequest struct {
@@ -50,13 +59,15 @@ type cardTemplatePatchRequest struct {
 }
 
 type workspaceTemplateCreateRequest struct {
-	Name    string                    `json:"name"`
-	Columns []workspaceTemplateColumn `json:"columns"`
+	Name         string                         `json:"name"`
+	Columns      []workspaceTemplateColumn      `json:"columns"`
+	CustomFields []workspaceTemplateCustomField `json:"custom_fields"`
 }
 
 type workspaceTemplatePatchRequest struct {
-	Name    optional[string]                    `json:"name"`
-	Columns optional[[]workspaceTemplateColumn] `json:"columns"`
+	Name         optional[string]                         `json:"name"`
+	Columns      optional[[]workspaceTemplateColumn]      `json:"columns"`
+	CustomFields optional[[]workspaceTemplateCustomField] `json:"custom_fields"`
 }
 
 func parseTemplateColumns(raw []byte) ([]workspaceTemplateColumn, error) {
@@ -70,6 +81,55 @@ func parseTemplateColumns(raw []byte) ([]workspaceTemplateColumn, error) {
 		}
 	}
 	return cols, nil
+}
+
+func parseTemplateCustomFields(raw []byte) ([]workspaceTemplateCustomField, error) {
+	fields := []workspaceTemplateCustomField{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+		if fields == nil {
+			fields = []workspaceTemplateCustomField{}
+		}
+	}
+	for i := range fields {
+		if fields[i].Options == nil {
+			fields[i].Options = []string{}
+		}
+	}
+	return fields, nil
+}
+
+func validateTemplateCustomFields(raw []workspaceTemplateCustomField) ([]workspaceTemplateCustomField, error) {
+	if raw == nil {
+		raw = []workspaceTemplateCustomField{}
+	}
+	defs := make([]customFieldDef, 0, len(raw))
+	for _, f := range raw {
+		defs = append(defs, customFieldDef{
+			Name:       f.Name,
+			FieldType:  f.FieldType,
+			Prefix:     f.Prefix,
+			Options:    f.Options,
+			ShowOnCard: f.ShowOnCard,
+		})
+	}
+	validated, err := validateCustomFieldDefs(defs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workspaceTemplateCustomField, 0, len(validated))
+	for _, d := range validated {
+		out = append(out, workspaceTemplateCustomField{
+			Name:       d.Name,
+			FieldType:  d.FieldType,
+			Prefix:     d.Prefix,
+			Options:    d.Options,
+			ShowOnCard: d.ShowOnCard,
+		})
+	}
+	return out, nil
 }
 
 func validateTemplateColumns(raw []workspaceTemplateColumn) ([]workspaceTemplateColumn, error) {
@@ -118,12 +178,53 @@ func toWorkspaceTemplateResponse(t db.WorkspaceTemplate) (workspaceTemplateRespo
 	if err != nil {
 		return workspaceTemplateResponse{}, err
 	}
+	fields, err := parseTemplateCustomFields(t.CustomFieldsJson)
+	if err != nil {
+		return workspaceTemplateResponse{}, err
+	}
 	return workspaceTemplateResponse{
-		ID:        t.ID,
-		Name:      t.Name,
-		IsBuiltin: t.IsBuiltin,
-		Columns:   cols,
+		ID:           t.ID,
+		Name:         t.Name,
+		IsBuiltin:    t.IsBuiltin,
+		Columns:      cols,
+		CustomFields: fields,
 	}, nil
+}
+
+func workspaceTemplateFromListRow(r db.ListWorkspaceTemplatesRow) db.WorkspaceTemplate {
+	return db.WorkspaceTemplate{
+		ID:               r.ID,
+		Name:             r.Name,
+		IsBuiltin:        r.IsBuiltin,
+		ColumnsJson:      r.ColumnsJson,
+		CustomFieldsJson: r.CustomFieldsJson,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+	}
+}
+
+func workspaceTemplateFromCreateRow(r db.CreateWorkspaceTemplateRow) db.WorkspaceTemplate {
+	return db.WorkspaceTemplate{
+		ID:               r.ID,
+		Name:             r.Name,
+		IsBuiltin:        r.IsBuiltin,
+		ColumnsJson:      r.ColumnsJson,
+		CustomFieldsJson: r.CustomFieldsJson,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+	}
+}
+
+func workspaceTemplateFromUpdateRow(r db.UpdateWorkspaceTemplateRow) db.WorkspaceTemplate {
+	return db.WorkspaceTemplate{
+		ID:               r.ID,
+		Name:             r.Name,
+		IsBuiltin:        r.IsBuiltin,
+		ColumnsJson:      r.ColumnsJson,
+		CustomFieldsJson: r.CustomFieldsJson,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+	}
 }
 
 func (s *Server) handleListCardTemplates(w http.ResponseWriter, r *http.Request) {
@@ -363,7 +464,7 @@ func (s *Server) handleListWorkspaceTemplates(w http.ResponseWriter, r *http.Req
 	}
 	items := make([]workspaceTemplateResponse, 0, len(rows))
 	for _, row := range rows {
-		item, err := toWorkspaceTemplateResponse(row)
+		item, err := toWorkspaceTemplateResponse(workspaceTemplateFromListRow(row))
 		if err != nil {
 			s.logDBError("decode_workspace_template", err)
 			writeError(w, http.StatusInternalServerError, "kesalahan internal")
@@ -390,14 +491,25 @@ func (s *Server) handleCreateWorkspaceTemplate(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	customFields, err := validateTemplateCustomFields(req.CustomFields)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	columnsJSON, err := json.Marshal(cols)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
+	customFieldsJSON, err := json.Marshal(customFields)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
 	created, err := s.queries.CreateWorkspaceTemplate(r.Context(), db.CreateWorkspaceTemplateParams{
-		Name:        name,
-		ColumnsJson: columnsJSON,
+		Name:             name,
+		ColumnsJson:      columnsJSON,
+		CustomFieldsJson: customFieldsJSON,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -408,7 +520,7 @@ func (s *Server) handleCreateWorkspaceTemplate(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	item, err := toWorkspaceTemplateResponse(created)
+	item, err := toWorkspaceTemplateResponse(workspaceTemplateFromCreateRow(created))
 	if err != nil {
 		s.logDBError("decode_created_workspace_template", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
@@ -442,7 +554,7 @@ func (s *Server) handlePatchWorkspaceTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusForbidden, "template bawaan tidak dapat diubah")
 		return
 	}
-	if !req.Name.Set && !req.Columns.Set {
+	if !req.Name.Set && !req.Columns.Set && !req.CustomFields.Set {
 		writeError(w, http.StatusBadRequest, "minimal satu field harus diisi")
 		return
 	}
@@ -476,10 +588,28 @@ func (s *Server) handlePatchWorkspaceTemplate(w http.ResponseWriter, r *http.Req
 		}
 		existing.ColumnsJson = columnsJSON
 	}
+	if req.CustomFields.Set {
+		if req.CustomFields.Null {
+			writeError(w, http.StatusBadRequest, "custom_fields tidak valid")
+			return
+		}
+		fields, err := validateTemplateCustomFields(req.CustomFields.Value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		fieldsJSON, err := json.Marshal(fields)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		existing.CustomFieldsJson = fieldsJSON
+	}
 	updated, err := s.queries.UpdateWorkspaceTemplate(r.Context(), db.UpdateWorkspaceTemplateParams{
-		ID:          id,
-		Name:        existing.Name,
-		ColumnsJson: existing.ColumnsJson,
+		ID:               id,
+		Name:             existing.Name,
+		ColumnsJson:      existing.ColumnsJson,
+		CustomFieldsJson: existing.CustomFieldsJson,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -494,7 +624,7 @@ func (s *Server) handlePatchWorkspaceTemplate(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	item, err := toWorkspaceTemplateResponse(updated)
+	item, err := toWorkspaceTemplateResponse(workspaceTemplateFromUpdateRow(updated))
 	if err != nil {
 		s.logDBError("decode_updated_workspace_template", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")

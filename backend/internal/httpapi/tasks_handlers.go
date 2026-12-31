@@ -51,23 +51,24 @@ type labelResponse struct {
 }
 
 type taskResponse struct {
-	ID              int64           `json:"id"`
-	WorkspaceID     int64           `json:"workspace_id"`
-	Title           string          `json:"title"`
-	Description     string          `json:"description"`
-	ColumnID        int64           `json:"column_id"`
-	ColumnName      string          `json:"column_name"`
-	ColumnIsDone    bool            `json:"column_is_done"`
-	Priority        string          `json:"priority"`
-	StartDate       *string         `json:"start_date"`
-	DueDate         *string         `json:"due_date"`
-	ArchivedAt      *string         `json:"archived_at"`
-	Position        int32           `json:"position"`
-	Labels          []labelResponse `json:"labels"`
-	ChecklistDone   int64           `json:"checklist_done"`
-	ChecklistTotal  int64           `json:"checklist_total"`
-	AttachmentCount int64           `json:"attachment_count"`
-	CommentCount    int64           `json:"comment_count"`
+	ID                int64                          `json:"id"`
+	WorkspaceID       int64                          `json:"workspace_id"`
+	Title             string                         `json:"title"`
+	Description       string                         `json:"description"`
+	ColumnID          int64                          `json:"column_id"`
+	ColumnName        string                         `json:"column_name"`
+	ColumnIsDone      bool                           `json:"column_is_done"`
+	Priority          string                         `json:"priority"`
+	StartDate         *string                        `json:"start_date"`
+	DueDate           *string                        `json:"due_date"`
+	ArchivedAt        *string                        `json:"archived_at"`
+	Position          int32                          `json:"position"`
+	Labels            []labelResponse                `json:"labels"`
+	CustomFieldValues []taskCustomFieldValueResponse `json:"custom_field_values"`
+	ChecklistDone     int64                          `json:"checklist_done"`
+	ChecklistTotal    int64                          `json:"checklist_total"`
+	AttachmentCount   int64                          `json:"attachment_count"`
+	CommentCount      int64                          `json:"comment_count"`
 }
 
 type checklistResponse struct {
@@ -137,53 +138,61 @@ func taskRowLabels(rows []db.ListTaskLabelsRow) []labelResponse {
 	return out
 }
 
-func toTaskResponse(t db.Task, columnName string, columnIsDone bool, labels []labelResponse, done, total, attachments, comments int64) taskResponse {
+func toTaskResponse(t db.Task, columnName string, columnIsDone bool, labels []labelResponse, customFieldValues []taskCustomFieldValueResponse, done, total, attachments, comments int64) taskResponse {
 	if labels == nil {
 		labels = []labelResponse{}
 	}
+	if customFieldValues == nil {
+		customFieldValues = []taskCustomFieldValueResponse{}
+	}
 	return taskResponse{
-		ID:              t.ID,
-		WorkspaceID:     t.WorkspaceID,
-		Title:           t.Title,
-		Description:     t.Description,
-		ColumnID:        t.ColumnID,
-		ColumnName:      columnName,
-		ColumnIsDone:    columnIsDone,
-		Priority:        t.Priority,
-		StartDate:       formatDate(t.StartDate),
-		DueDate:         formatDate(t.DueDate),
-		ArchivedAt:      formatTimestamp(t.ArchivedAt),
-		Position:        t.Position,
-		Labels:          labels,
-		ChecklistDone:   done,
-		ChecklistTotal:  total,
-		AttachmentCount: attachments,
-		CommentCount:    comments,
+		ID:                t.ID,
+		WorkspaceID:       t.WorkspaceID,
+		Title:             t.Title,
+		Description:       t.Description,
+		ColumnID:          t.ColumnID,
+		ColumnName:        columnName,
+		ColumnIsDone:      columnIsDone,
+		Priority:          t.Priority,
+		StartDate:         formatDate(t.StartDate),
+		DueDate:           formatDate(t.DueDate),
+		ArchivedAt:        formatTimestamp(t.ArchivedAt),
+		Position:          t.Position,
+		Labels:            labels,
+		CustomFieldValues: customFieldValues,
+		ChecklistDone:     done,
+		ChecklistTotal:    total,
+		AttachmentCount:   attachments,
+		CommentCount:      comments,
 	}
 }
 
-func listRowToResponse(row db.ListTasksRow, labels []labelResponse) taskResponse {
+func listRowToResponse(row db.ListTasksRow, labels []labelResponse, customFieldValues []taskCustomFieldValueResponse) taskResponse {
 	if labels == nil {
 		labels = []labelResponse{}
 	}
+	if customFieldValues == nil {
+		customFieldValues = []taskCustomFieldValueResponse{}
+	}
 	return taskResponse{
-		ID:              row.ID,
-		WorkspaceID:     row.WorkspaceID,
-		Title:           row.Title,
-		Description:     row.Description,
-		ColumnID:        row.ColumnID,
-		ColumnName:      row.ColumnName,
-		ColumnIsDone:    row.ColumnIsDone,
-		Priority:        row.Priority,
-		StartDate:       formatDate(row.StartDate),
-		DueDate:         formatDate(row.DueDate),
-		ArchivedAt:      formatTimestamp(row.ArchivedAt),
-		Position:        row.Position,
-		Labels:          labels,
-		ChecklistDone:   row.ChecklistDone,
-		ChecklistTotal:  row.ChecklistTotal,
-		AttachmentCount: row.AttachmentCount,
-		CommentCount:    row.CommentCount,
+		ID:                row.ID,
+		WorkspaceID:       row.WorkspaceID,
+		Title:             row.Title,
+		Description:       row.Description,
+		ColumnID:          row.ColumnID,
+		ColumnName:        row.ColumnName,
+		ColumnIsDone:      row.ColumnIsDone,
+		Priority:          row.Priority,
+		StartDate:         formatDate(row.StartDate),
+		DueDate:           formatDate(row.DueDate),
+		ArchivedAt:        formatTimestamp(row.ArchivedAt),
+		Position:          row.Position,
+		Labels:            labels,
+		CustomFieldValues: customFieldValues,
+		ChecklistDone:     row.ChecklistDone,
+		ChecklistTotal:    row.ChecklistTotal,
+		AttachmentCount:   row.AttachmentCount,
+		CommentCount:      row.CommentCount,
 	}
 }
 
@@ -231,7 +240,11 @@ func (s *Server) taskItem(ctx context.Context, q *db.Queries, t db.Task) (taskRe
 	if err != nil {
 		return taskResponse{}, err
 	}
-	return toTaskResponse(t, col.Name, col.IsDone, taskRowLabels(labelRows), agg.ChecklistDone, agg.ChecklistTotal, agg.AttachmentCount, agg.CommentCount), nil
+	cfRows, err := q.ListTaskCustomFieldValues(ctx, t.ID)
+	if err != nil {
+		return taskResponse{}, err
+	}
+	return toTaskResponse(t, col.Name, col.IsDone, taskRowLabels(labelRows), customFieldValuesToResponse(cfRows), agg.ChecklistDone, agg.ChecklistTotal, agg.AttachmentCount, agg.CommentCount), nil
 }
 
 type labelValidationError struct{ msg string }
@@ -386,6 +399,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		taskIDs = append(taskIDs, row.ID)
 	}
 	labelMap := make(map[int64][]labelResponse)
+	cfMap := make(map[int64][]taskCustomFieldValueResponse)
 	if len(taskIDs) > 0 {
 		labelRows, err := s.queries.ListTaskLabelsByTaskIDs(r.Context(), taskIDs)
 		if err != nil {
@@ -398,10 +412,19 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 				ID: lr.ID, WorkspaceID: lr.WorkspaceID, Name: lr.Name, ColorToken: lr.ColorToken,
 			})
 		}
+		cfRows, err := s.queries.ListTaskCustomFieldValuesByTaskIDs(r.Context(), taskIDs)
+		if err != nil {
+			s.logDBError("list_task_custom_field_values_by_task_ids", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		for _, cr := range cfRows {
+			cfMap[cr.TaskID] = append(cfMap[cr.TaskID], taskCustomFieldValueResponse{FieldID: cr.FieldID, Value: cr.ValueText})
+		}
 	}
 	items := make([]taskResponse, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, listRowToResponse(row, labelMap[row.ID]))
+		items = append(items, listRowToResponse(row, labelMap[row.ID], cfMap[row.ID]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items,

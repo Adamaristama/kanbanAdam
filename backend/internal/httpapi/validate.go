@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -15,19 +16,25 @@ import (
 )
 
 const (
-	maxTitleRunes           = 160
-	maxDescriptionRunes     = 10000
-	maxWorkspaceNameRunes   = 60
-	maxColumnNameRunes      = 40
-	maxLabelNameRunes       = 40
-	maxChecklistTitleRunes  = 200
-	maxAttachmentTitleRunes = 160
-	maxAttachmentURLRunes   = 2048
-	maxActivityBodyRunes    = 2000
-	maxTemplateNameRunes    = 60
-	maxDefaultTitleRunes    = 200
-	maxTemplateChecklist    = 50
-	maxTemplateColumns      = 20
+	maxTitleRunes             = 160
+	maxDescriptionRunes       = 10000
+	maxWorkspaceNameRunes     = 60
+	maxColumnNameRunes        = 40
+	maxLabelNameRunes         = 40
+	maxChecklistTitleRunes    = 200
+	maxAttachmentTitleRunes   = 160
+	maxAttachmentURLRunes     = 2048
+	maxActivityBodyRunes      = 2000
+	maxTemplateNameRunes      = 60
+	maxDefaultTitleRunes      = 200
+	maxTemplateChecklist      = 50
+	maxTemplateColumns        = 20
+	maxCustomFields           = 30
+	maxCustomFieldNameRunes   = 40
+	maxCustomFieldPrefixRunes = 12
+	maxCustomFieldOptions     = 30
+	maxCustomFieldOptionRunes = 40
+	maxCustomFieldTextRunes   = 500
 )
 
 func validPriority(s string) bool {
@@ -239,6 +246,181 @@ func validatePosition(v int64) (int32, error) {
 		return 0, errors.New("position harus bilangan bulat >= 0")
 	}
 	return int32(v), nil
+}
+
+func validFieldType(s string) bool {
+	switch s {
+	case "teks", "angka", "tanggal", "pilihan", "checkbox":
+		return true
+	}
+	return false
+}
+
+func validateCustomFieldName(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("name mengandung karakter tidak valid")
+	}
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > maxCustomFieldNameRunes {
+		return "", fmt.Errorf("name wajib 1-%d karakter", maxCustomFieldNameRunes)
+	}
+	return name, nil
+}
+
+func validateCustomFieldPrefix(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("prefix mengandung karakter tidak valid")
+	}
+	prefix := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(prefix) > maxCustomFieldPrefixRunes {
+		return "", fmt.Errorf("prefix maksimal %d karakter", maxCustomFieldPrefixRunes)
+	}
+	return prefix, nil
+}
+
+func validateCustomFieldOptions(raw []string) ([]string, error) {
+	if len(raw) < 1 || len(raw) > maxCustomFieldOptions {
+		return nil, fmt.Errorf("options wajib 1-%d item", maxCustomFieldOptions)
+	}
+	options := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		if !validText(item) {
+			return nil, errors.New("options mengandung karakter tidak valid")
+		}
+		trimmed := strings.TrimSpace(item)
+		n := utf8.RuneCountInString(trimmed)
+		if n < 1 || n > maxCustomFieldOptionRunes {
+			return nil, fmt.Errorf("options item wajib 1-%d karakter", maxCustomFieldOptionRunes)
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			return nil, errors.New("options tidak boleh duplikat")
+		}
+		seen[key] = true
+		options = append(options, trimmed)
+	}
+	return options, nil
+}
+
+// normalizeCustomFieldDef applies the per-type coercions of §6.4: prefix only
+// applies to angka, options only apply to pilihan.
+func normalizeCustomFieldDef(fieldType, prefix string, options []string) (string, []string, error) {
+	if fieldType == "angka" {
+		p, err := validateCustomFieldPrefix(prefix)
+		if err != nil {
+			return "", nil, err
+		}
+		return p, []string{}, nil
+	}
+	if fieldType == "pilihan" {
+		opts, err := validateCustomFieldOptions(options)
+		if err != nil {
+			return "", nil, err
+		}
+		return "", opts, nil
+	}
+	return "", []string{}, nil
+}
+
+type customFieldDef struct {
+	Name       string
+	FieldType  string
+	Prefix     string
+	Options    []string
+	ShowOnCard bool
+}
+
+func validateCustomFieldDefs(raw []customFieldDef) ([]customFieldDef, error) {
+	if len(raw) > maxCustomFields {
+		return nil, fmt.Errorf("custom_fields maksimal %d field", maxCustomFields)
+	}
+	defs := make([]customFieldDef, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, d := range raw {
+		name, err := validateCustomFieldName(d.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !validFieldType(d.FieldType) {
+			return nil, errors.New("field_type tidak valid")
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			return nil, errors.New("nama custom field tidak boleh duplikat")
+		}
+		seen[key] = true
+		prefix, options, err := normalizeCustomFieldDef(d.FieldType, d.Prefix, d.Options)
+		if err != nil {
+			return nil, err
+		}
+		defs = append(defs, customFieldDef{
+			Name:       name,
+			FieldType:  d.FieldType,
+			Prefix:     prefix,
+			Options:    options,
+			ShowOnCard: d.ShowOnCard,
+		})
+	}
+	return defs, nil
+}
+
+var canonicalNumberRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
+
+// canonicalizeAngka validates a decimal value per §6.4 and returns its
+// canonical string form (no leading zeros except "0", no trailing decimal zeros).
+// An empty (after trim) raw value returns "" so callers clear the stored value.
+func canonicalizeAngka(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	// Reject exponent notation and other non-plain-decimal forms.
+	if !canonicalNumberRe.MatchString(s) {
+		return "", errors.New("Masukkan angka yang valid.")
+	}
+	neg := strings.HasPrefix(s, "-")
+	body := strings.TrimPrefix(s, "-")
+	intPart := body
+	fracPart := ""
+	if i := strings.IndexByte(body, '.'); i >= 0 {
+		intPart = body[:i]
+		fracPart = body[i+1:]
+	}
+	if len(fracPart) > 6 {
+		return "", errors.New("Masukkan angka yang valid.")
+	}
+	intPart = strings.TrimLeft(intPart, "0")
+	if intPart == "" {
+		intPart = "0"
+	}
+	// Exact bound |v| <= 1e15 checked on digits: float64 cannot distinguish
+	// 1000000000000000.000001 from 1e15. The integer part may have at most 16
+	// digits, and a 16-digit integer part is only allowed as exactly
+	// "1000000000000000" with an all-zero fraction.
+	if len(intPart) > 16 {
+		return "", errors.New("Masukkan angka yang valid.")
+	}
+	if len(intPart) == 16 {
+		if intPart != "1000000000000000" {
+			return "", errors.New("Masukkan angka yang valid.")
+		}
+		for i := 0; i < len(fracPart); i++ {
+			if fracPart[i] != '0' {
+				return "", errors.New("Masukkan angka yang valid.")
+			}
+		}
+	}
+	fracPart = strings.TrimRight(fracPart, "0")
+	out := intPart
+	if fracPart != "" {
+		out += "." + fracPart
+	}
+	if neg && out != "0" {
+		out = "-" + out
+	}
+	return out, nil
 }
 
 // optional distinguishes absent fields, explicit null, and values in PATCH bodies.

@@ -75,6 +75,14 @@ type TaskChecklistItem struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type TaskCustomFieldValue struct {
+	TaskID      int64
+	WorkspaceID int64
+	FieldID     int64
+	ValueText   string
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type TaskLabel struct {
 	TaskID  int64
 	LabelID int64
@@ -97,11 +105,25 @@ type WorkspaceColumn struct {
 	UpdatedAt   pgtype.Timestamptz
 }
 
-type WorkspaceTemplate struct {
+type WorkspaceCustomField struct {
 	ID          int64
+	WorkspaceID int64
 	Name        string
-	IsBuiltin   bool
-	ColumnsJson []byte
+	FieldType   string
+	Prefix      string
+	OptionsJson []byte
+	Position    int32
+	ShowOnCard  bool
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+}
+
+type WorkspaceTemplate struct {
+	ID               int64
+	Name             string
+	IsBuiltin        bool
+	ColumnsJson      []byte
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	CustomFieldsJson []byte
 }

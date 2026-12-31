@@ -46,7 +46,7 @@ func TestMigration005UpgradeFrom004(t *testing.T) {
 	_ = newTestEnv(t)
 	ctx := context.Background()
 
-	if _, err := testPool.Exec(ctx, "DROP TABLE IF EXISTS card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE"); err != nil {
+	if _, err := testPool.Exec(ctx, "DROP TABLE IF EXISTS card_templates, workspace_templates, task_custom_field_values, workspace_custom_fields, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE"); err != nil {
 		t.Fatalf("bersihkan skema: %v", err)
 	}
 	if _, err := testPool.Exec(ctx, `CREATE TABLE schema_migrations (
@@ -98,7 +98,7 @@ func TestMigration005UpgradeFrom004(t *testing.T) {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks").Scan(&tasks); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 5 || templates != 3 || builtins != 3 || tasks != 1 {
+	if applied != 6 || templates != 3 || builtins != 3 || tasks != 1 {
 		t.Fatalf("hasil migrasi salah: applied=%d templates=%d builtins=%d tasks=%d", applied, templates, builtins, tasks)
 	}
 	for _, idx := range []string{"card_templates_lower_name_uidx", "workspace_templates_lower_name_uidx"} {

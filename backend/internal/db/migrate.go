@@ -99,18 +99,33 @@ func EnsureDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 		)`); err != nil {
 		return fmt.Errorf("pastikan kolom default: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO workspace_templates (name, is_builtin, columns_json)
-		SELECT v.name, true, v.columns_json
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_templates (name, is_builtin, columns_json, custom_fields_json)
+		SELECT v.name, true, v.columns_json, v.custom_fields_json
 		FROM (
 			VALUES
-				('Kanban Dasar', '[{"name":"Belum","is_done":false},{"name":"Berjalan","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb),
-				('Proyek Klien', '[{"name":"Masuk","is_done":false},{"name":"Dikerjakan","is_done":false},{"name":"Menunggu Klien","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb),
-				('Produksi Konten', '[{"name":"Ide","is_done":false},{"name":"Naskah","is_done":false},{"name":"Produksi","is_done":false},{"name":"Tayang","is_done":true}]'::jsonb)
-		) AS v(name, columns_json)
+				('Kanban Dasar', '[{"name":"Belum","is_done":false},{"name":"Berjalan","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb, '[]'::jsonb),
+				('Proyek Klien', '[{"name":"Masuk","is_done":false},{"name":"Dikerjakan","is_done":false},{"name":"Menunggu Klien","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb, '[{"name":"Klien","field_type":"teks","prefix":"","options":[],"show_on_card":true},{"name":"Nilai Proyek","field_type":"angka","prefix":"Rp","options":[],"show_on_card":true},{"name":"Status Pembayaran","field_type":"pilihan","prefix":"","options":["Belum Bayar","DP","Lunas"],"show_on_card":true},{"name":"Nomor WhatsApp","field_type":"teks","prefix":"","options":[],"show_on_card":false},{"name":"Tanggal Kickoff","field_type":"tanggal","prefix":"","options":[],"show_on_card":false},{"name":"Kontrak Ditandatangani","field_type":"checkbox","prefix":"","options":[],"show_on_card":false}]'::jsonb),
+				('Produksi Konten', '[{"name":"Ide","is_done":false},{"name":"Naskah","is_done":false},{"name":"Produksi","is_done":false},{"name":"Tayang","is_done":true}]'::jsonb, '[{"name":"Kanal","field_type":"pilihan","prefix":"","options":["Blog","Video","Media Sosial"],"show_on_card":true},{"name":"Jadwal Tayang","field_type":"tanggal","prefix":"","options":[],"show_on_card":true}]'::jsonb)
+		) AS v(name, columns_json, custom_fields_json)
 		WHERE NOT EXISTS (
 			SELECT 1 FROM workspace_templates wt WHERE lower(wt.name) = lower(v.name)
 		)`); err != nil {
 		return fmt.Errorf("pastikan template workspace bawaan: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE workspace_templates
+		SET custom_fields_json = v.custom_fields_json,
+		    updated_at = now()
+		FROM (
+			VALUES
+				('Kanban Dasar', '[]'::jsonb),
+				('Proyek Klien', '[{"name":"Klien","field_type":"teks","prefix":"","options":[],"show_on_card":true},{"name":"Nilai Proyek","field_type":"angka","prefix":"Rp","options":[],"show_on_card":true},{"name":"Status Pembayaran","field_type":"pilihan","prefix":"","options":["Belum Bayar","DP","Lunas"],"show_on_card":true},{"name":"Nomor WhatsApp","field_type":"teks","prefix":"","options":[],"show_on_card":false},{"name":"Tanggal Kickoff","field_type":"tanggal","prefix":"","options":[],"show_on_card":false},{"name":"Kontrak Ditandatangani","field_type":"checkbox","prefix":"","options":[],"show_on_card":false}]'::jsonb),
+				('Produksi Konten', '[{"name":"Kanal","field_type":"pilihan","prefix":"","options":["Blog","Video","Media Sosial"],"show_on_card":true},{"name":"Jadwal Tayang","field_type":"tanggal","prefix":"","options":[],"show_on_card":true}]'::jsonb)
+		) AS v(name, custom_fields_json)
+		WHERE workspace_templates.is_builtin = true
+		  AND lower(workspace_templates.name) = lower(v.name)
+		  AND workspace_templates.custom_fields_json = '[]'::jsonb
+		  AND v.custom_fields_json <> '[]'::jsonb`); err != nil {
+		return fmt.Errorf("sinkronkan custom field preset bawaan: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit ensure defaults: %w", err)

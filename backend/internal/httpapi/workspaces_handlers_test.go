@@ -336,7 +336,7 @@ func TestMigration002IdempotentOldData(t *testing.T) {
 
 	// Turunkan skema ke keadaan pra-002 (hanya tabel tasks v1.0) lalu isi data lama.
 	for _, stmt := range []string{
-		"DROP TABLE IF EXISTS task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE",
+		"DROP TABLE IF EXISTS task_custom_field_values, workspace_custom_fields, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE",
 		`CREATE TABLE tasks (
 			id BIGSERIAL PRIMARY KEY,
 			title TEXT NOT NULL,

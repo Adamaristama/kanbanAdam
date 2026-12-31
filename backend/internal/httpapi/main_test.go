@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 func finalizeTestDB() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
+	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_custom_field_values, workspace_custom_fields, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
 		return err
 	}
 	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
@@ -143,7 +143,7 @@ func finalizeTestDB() error {
 func resetDB(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
+	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_custom_field_values, workspace_custom_fields, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
 		t.Fatalf("reset DB: %v", err)
 	}
 	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
