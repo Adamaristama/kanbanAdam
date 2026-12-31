@@ -176,6 +176,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const dragRef = useRef<DragState | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const movingRef = useRef(false);
+  const [pendingFocusTaskId, setPendingFocusTaskId] = useState<number | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const workspacesQuery = useQuery({
@@ -391,6 +392,21 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     labelManagerOpen ||
     settingsOpen ||
     detailTaskId !== null;
+  useEffect(() => {
+    if (pendingFocusTaskId === null) return;
+    if (view !== 'board' || anySheetOpen || isFiltered || activeWorkspaceId === null) {
+      setPendingFocusTaskId(null);
+      return;
+    }
+    if (dragDisabled) return;
+    setPendingFocusTaskId(null);
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const handle = document.querySelector<HTMLButtonElement>(
+      `[data-task-id="${pendingFocusTaskId}"] .card-drag-handle`
+    );
+    if (handle && !handle.disabled) handle.focus();
+  }, [pendingFocusTaskId, dragDisabled, view, anySheetOpen, isFiltered, activeWorkspaceId]);
   const firstColumnId = columns[0]?.id ?? null;
   const totalTasks = activeWorkspace?.task_count ?? 0;
   const activeLabel = labelId !== null ? labels.find((label) => label.id === labelId) ?? null : null;
@@ -589,12 +605,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       }
     } finally {
       movingRef.current = false;
-      if (refocusHandle && document.activeElement !== active) {
-        const handle = document.querySelector<HTMLElement>(
-          `[data-task-id="${task.id}"] .card-drag-handle`
-        );
-        handle?.focus();
-      }
+      if (refocusHandle) setPendingFocusTaskId(task.id);
     }
   }
 

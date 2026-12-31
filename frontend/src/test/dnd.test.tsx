@@ -506,6 +506,82 @@ describe('drag-and-drop kartu 4B', () => {
     expect(moveCalls(backend)).toHaveLength(2);
   });
 
+  it('pasca ArrowUp/ArrowDown fokus kembali ke handle kartu yang dipindahkan setelah disabled lepas', async () => {
+    const user = userEvent.setup();
+    let releaseMove: (() => void) | null = null;
+    createBackend({
+      tasks: [
+        task({ id: 1, title: 'Satu', column_id: 1, position: 10 }),
+        task({ id: 2, title: 'Dua', column_id: 1, position: 20 }),
+        task({ id: 3, title: 'Tiga', column_id: 1, position: 30 }),
+      ],
+      moveResponse: (_id, _body, apply) =>
+        new Promise<Response>((resolve) => {
+          releaseMove = () => resolve(apply());
+        }),
+    });
+    render(<App />);
+    await screen.findByText('Satu');
+    const prevTabIndex = document.body.getAttribute('tabindex');
+    try {
+      handleFor('Dua').focus();
+      await user.keyboard('{ArrowUp}');
+      await waitFor(() => expect(handleFor('Dua')).toBeDisabled());
+      // Browser menghilangkan fokus dari tombol disabled; jsdom tidak mensimulasikannya.
+      document.body.tabIndex = -1;
+      document.body.focus();
+      expect(document.activeElement).toBe(document.body);
+      await act(async () => {
+        releaseMove?.();
+      });
+
+      await waitFor(() => expect(handleFor('Dua')).toBeEnabled());
+      const order = Array.from(document.querySelectorAll('.column[data-column-id="1"] [data-task-id]')).map(
+        (node) => node.getAttribute('data-task-id')
+      );
+      expect(order).toEqual(['2', '1', '3']);
+      await waitFor(() => expect(document.activeElement).toBe(handleFor('Dua')));
+    } finally {
+      if (prevTabIndex === null) document.body.removeAttribute('tabindex');
+      else document.body.setAttribute('tabindex', prevTabIndex);
+    }
+  });
+
+  it('pasca ArrowUp fokus tidak dicuri bila pengguna sudah memfokuskan elemen lain selama mutasi', async () => {
+    const user = userEvent.setup();
+    let releaseMove: (() => void) | null = null;
+    createBackend({
+      tasks: [
+        task({ id: 1, title: 'Satu', column_id: 1, position: 10 }),
+        task({ id: 2, title: 'Dua', column_id: 1, position: 20 }),
+      ],
+      moveResponse: (_id, _body, apply) =>
+        new Promise<Response>((resolve) => {
+          releaseMove = () => resolve(apply());
+        }),
+    });
+    render(<App />);
+    await screen.findByText('Satu');
+    const prevTabIndex = document.body.getAttribute('tabindex');
+    try {
+      handleFor('Dua').focus();
+      await user.keyboard('{ArrowUp}');
+      await waitFor(() => expect(handleFor('Dua')).toBeDisabled());
+      const search = screen.getAllByLabelText('Cari judul atau deskripsi')[0] as HTMLInputElement;
+      search.focus();
+      await act(async () => {
+        releaseMove?.();
+      });
+
+      await waitFor(() => expect(handleFor('Dua')).toBeEnabled());
+      await waitFor(() => expect(document.activeElement).toBe(search));
+      expect(document.activeElement).not.toBe(handleFor('Dua'));
+    } finally {
+      if (prevTabIndex === null) document.body.removeAttribute('tabindex');
+      else document.body.setAttribute('tabindex', prevTabIndex);
+    }
+  });
+
   it('handle disabled saat filter prioritas, filter label, pencarian, dan offline', async () => {
     const user = userEvent.setup();
     const urgent = makeLabel({ id: 7, workspace_id: 1, name: 'Urgent', color_token: 'red' });
