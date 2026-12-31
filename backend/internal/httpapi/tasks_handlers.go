@@ -19,7 +19,7 @@ type createTaskRequest struct {
 	WorkspaceID *int64  `json:"workspace_id"`
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
-	Status      string  `json:"status"`
+	ColumnID    *int64  `json:"column_id"`
 	Priority    string  `json:"priority"`
 	StartDate   *string `json:"start_date"`
 	DueDate     *string `json:"due_date"`
@@ -29,12 +29,17 @@ type createTaskRequest struct {
 type patchTaskRequest struct {
 	Title       optional[string]  `json:"title"`
 	Description optional[string]  `json:"description"`
-	Status      optional[string]  `json:"status"`
+	ColumnID    optional[int64]   `json:"column_id"`
 	Priority    optional[string]  `json:"priority"`
 	StartDate   optional[string]  `json:"start_date"`
 	DueDate     optional[string]  `json:"due_date"`
 	Position    optional[int64]   `json:"position"`
 	LabelIDs    optional[[]int64] `json:"label_ids"`
+}
+
+type moveTaskRequest struct {
+	ColumnID    *int64 `json:"column_id"`
+	TargetIndex *int   `json:"target_index"`
 }
 
 type labelResponse struct {
@@ -49,7 +54,9 @@ type taskResponse struct {
 	WorkspaceID     int64           `json:"workspace_id"`
 	Title           string          `json:"title"`
 	Description     string          `json:"description"`
-	Status          string          `json:"status"`
+	ColumnID        int64           `json:"column_id"`
+	ColumnName      string          `json:"column_name"`
+	ColumnIsDone    bool            `json:"column_is_done"`
 	Priority        string          `json:"priority"`
 	StartDate       *string         `json:"start_date"`
 	DueDate         *string         `json:"due_date"`
@@ -129,7 +136,7 @@ func taskRowLabels(rows []db.ListTaskLabelsRow) []labelResponse {
 	return out
 }
 
-func toTaskResponse(t db.Task, labels []labelResponse, done, total, attachments, comments int64) taskResponse {
+func toTaskResponse(t db.Task, columnName string, columnIsDone bool, labels []labelResponse, done, total, attachments, comments int64) taskResponse {
 	if labels == nil {
 		labels = []labelResponse{}
 	}
@@ -138,7 +145,9 @@ func toTaskResponse(t db.Task, labels []labelResponse, done, total, attachments,
 		WorkspaceID:     t.WorkspaceID,
 		Title:           t.Title,
 		Description:     t.Description,
-		Status:          t.Status,
+		ColumnID:        t.ColumnID,
+		ColumnName:      columnName,
+		ColumnIsDone:    columnIsDone,
 		Priority:        t.Priority,
 		StartDate:       formatDate(t.StartDate),
 		DueDate:         formatDate(t.DueDate),
@@ -161,7 +170,9 @@ func listRowToResponse(row db.ListTasksRow, labels []labelResponse) taskResponse
 		WorkspaceID:     row.WorkspaceID,
 		Title:           row.Title,
 		Description:     row.Description,
-		Status:          row.Status,
+		ColumnID:        row.ColumnID,
+		ColumnName:      row.ColumnName,
+		ColumnIsDone:    row.ColumnIsDone,
 		Priority:        row.Priority,
 		StartDate:       formatDate(row.StartDate),
 		DueDate:         formatDate(row.DueDate),
@@ -215,7 +226,11 @@ func (s *Server) taskItem(ctx context.Context, q *db.Queries, t db.Task) (taskRe
 	if err != nil {
 		return taskResponse{}, err
 	}
-	return toTaskResponse(t, taskRowLabels(labelRows), agg.ChecklistDone, agg.ChecklistTotal, agg.AttachmentCount, agg.CommentCount), nil
+	col, err := q.GetColumnBasic(ctx, t.ColumnID)
+	if err != nil {
+		return taskResponse{}, err
+	}
+	return toTaskResponse(t, col.Name, col.IsDone, taskRowLabels(labelRows), agg.ChecklistDone, agg.ChecklistTotal, agg.AttachmentCount, agg.CommentCount), nil
 }
 
 type labelValidationError struct{ msg string }
@@ -415,12 +430,12 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !validStatus(req.Status) {
-		writeError(w, http.StatusBadRequest, "status tidak valid")
-		return
-	}
 	if !validPriority(req.Priority) {
 		writeError(w, http.StatusBadRequest, "priority tidak valid")
+		return
+	}
+	if req.ColumnID == nil || *req.ColumnID <= 0 {
+		writeError(w, http.StatusBadRequest, "column_id tidak valid")
 		return
 	}
 	var startDate pgtype.Date
@@ -467,6 +482,30 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	qtx := s.queries.WithTx(tx)
 
+	if _, err := qtx.LockWorkspace(r.Context(), workspaceID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "workspace tidak ditemukan")
+			return
+		}
+		s.logDBError("lock_workspace", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	col, err := qtx.GetColumnForUpdate(r.Context(), *req.ColumnID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusBadRequest, "column_id tidak valid")
+			return
+		}
+		s.logDBError("get_column_for_update", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if col.WorkspaceID != workspaceID {
+		writeError(w, http.StatusBadRequest, "kolom bukan milik workspace")
+		return
+	}
+
 	labelIDs, err := validateTaskLabels(r.Context(), qtx, workspaceID, req.LabelIDs)
 	if err != nil {
 		var ve labelValidationError
@@ -479,15 +518,21 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	position, err := qtx.NextTaskPosition(r.Context(), col.ID)
+	if err != nil {
+		s.logDBError("next_task_position", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
 	task, err := qtx.CreateTask(r.Context(), db.CreateTaskParams{
 		WorkspaceID: workspaceID,
 		Title:       title,
 		Description: req.Description,
-		Status:      req.Status,
+		ColumnID:    col.ID,
 		Priority:    req.Priority,
 		StartDate:   startDate,
 		DueDate:     due,
-		Position:    0,
+		Position:    position,
 	})
 	if err != nil {
 		if isFKViolation(err) {
@@ -553,9 +598,9 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Status.Set {
-		if req.Status.Null || !validStatus(req.Status.Value) {
-			writeError(w, http.StatusBadRequest, "status tidak valid")
+	if req.ColumnID.Set {
+		if req.ColumnID.Null || req.ColumnID.Value <= 0 {
+			writeError(w, http.StatusBadRequest, "column_id tidak valid")
 			return
 		}
 	}
@@ -598,6 +643,17 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	existing, err := s.queries.GetTask(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("get_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+
 	tx, err := s.pool.Begin(r.Context())
 	if err != nil {
 		s.logDBError("begin_patch_task", err)
@@ -607,6 +663,25 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	qtx := s.queries.WithTx(tx)
 
+	if _, err := qtx.LockWorkspace(r.Context(), existing.WorkspaceID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("lock_workspace", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	cols, err := qtx.LockColumnsByWorkspace(r.Context(), existing.WorkspaceID)
+	if err != nil {
+		s.logDBError("lock_columns", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	colNames := make(map[int64]string, len(cols))
+	for _, c := range cols {
+		colNames[c.ID] = c.Name
+	}
 	task, err := qtx.GetTaskForUpdate(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -618,15 +693,34 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	oldStatus := task.Status
+	oldColumnID := task.ColumnID
+	oldColumnName := colNames[oldColumnID]
+	columnChanged := false
+	if req.ColumnID.Set {
+		newColumnID := req.ColumnID.Value
+		if _, ok := colNames[newColumnID]; !ok {
+			writeError(w, http.StatusBadRequest, "column_id tidak valid atau lintas workspace")
+			return
+		}
+		if newColumnID != task.ColumnID {
+			task.ColumnID = newColumnID
+			columnChanged = true
+			if !req.Position.Set {
+				nextPos, err := qtx.NextTaskPosition(r.Context(), newColumnID)
+				if err != nil {
+					s.logDBError("next_task_position", err)
+					writeError(w, http.StatusInternalServerError, "kesalahan internal")
+					return
+				}
+				task.Position = nextPos
+			}
+		}
+	}
 	if req.Title.Set {
 		task.Title = title
 	}
 	if req.Description.Set {
 		task.Description = req.Description.Value
-	}
-	if req.Status.Set {
-		task.Status = req.Status.Value
 	}
 	if req.Priority.Set {
 		task.Priority = req.Priority.Value
@@ -672,7 +766,7 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		ID:          task.ID,
 		Title:       task.Title,
 		Description: task.Description,
-		Status:      task.Status,
+		ColumnID:    task.ColumnID,
 		Priority:    task.Priority,
 		StartDate:   task.StartDate,
 		DueDate:     task.DueDate,
@@ -687,13 +781,14 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	if req.Status.Set && task.Status != oldStatus {
+	if columnChanged {
+		newColumnName := colNames[task.ColumnID]
 		if _, err := qtx.CreateActivity(r.Context(), db.CreateActivityParams{
 			TaskID: task.ID,
 			Kind:   "system",
-			Body:   fmt.Sprintf("Status diubah dari %s ke %s", oldStatus, task.Status),
+			Body:   fmt.Sprintf("Kolom diubah dari %s ke %s", oldColumnName, newColumnName),
 		}); err != nil {
-			s.logDBError("create_status_activity", err)
+			s.logDBError("create_column_activity", err)
 			writeError(w, http.StatusInternalServerError, "kesalahan internal")
 			return
 		}
@@ -720,6 +815,179 @@ func (s *Server) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 	item, err := s.taskItem(r.Context(), s.queries, updated)
 	if err != nil {
 		s.logDBError("task_item_after_patch", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"item": item})
+}
+
+func (s *Server) handleMoveTask(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id tidak valid")
+		return
+	}
+	var req moveTaskRequest
+	if err := decodeJSON(w, r, &req, maxTaskBody); err != nil {
+		writeError(w, decodeStatus(w, err), "payload tidak valid")
+		return
+	}
+	if req.ColumnID == nil || *req.ColumnID <= 0 {
+		writeError(w, http.StatusBadRequest, "column_id tidak valid")
+		return
+	}
+	if req.TargetIndex != nil && *req.TargetIndex < 0 {
+		writeError(w, http.StatusBadRequest, "target_index harus >= 0")
+		return
+	}
+	existing, err := s.queries.GetTask(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("get_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logDBError("begin_move_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := s.queries.WithTx(tx)
+
+	if _, err := qtx.LockWorkspace(r.Context(), existing.WorkspaceID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("lock_workspace", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	columns, err := qtx.LockColumnsByWorkspace(r.Context(), existing.WorkspaceID)
+	if err != nil {
+		s.logDBError("lock_columns", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	colNames := make(map[int64]string, len(columns))
+	for _, c := range columns {
+		colNames[c.ID] = c.Name
+	}
+	targetColumnID := *req.ColumnID
+	if _, ok := colNames[targetColumnID]; !ok {
+		writeError(w, http.StatusBadRequest, "column_id tidak valid atau lintas workspace")
+		return
+	}
+	task, err := qtx.GetTaskForUpdate(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+			return
+		}
+		s.logDBError("get_task_for_update", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if task.ArchivedAt.Valid {
+		writeError(w, http.StatusConflict, "tugas terarsip tidak dapat dipindah")
+		return
+	}
+
+	sourceColumnID := task.ColumnID
+	targetRows, err := qtx.ListActiveTasksByColumnForUpdate(r.Context(), targetColumnID)
+	if err != nil {
+		s.logDBError("list_target_column_tasks", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	targetIDs := make([]int64, 0, len(targetRows)+1)
+	for _, row := range targetRows {
+		if row.ID != task.ID {
+			targetIDs = append(targetIDs, row.ID)
+		}
+	}
+	insertAt := len(targetIDs)
+	if req.TargetIndex != nil && *req.TargetIndex < insertAt {
+		insertAt = *req.TargetIndex
+	}
+	targetIDs = append(targetIDs, 0)
+	copy(targetIDs[insertAt+1:], targetIDs[insertAt:])
+	targetIDs[insertAt] = task.ID
+
+	if sourceColumnID != targetColumnID {
+		sourceRows, err := qtx.ListActiveTasksByColumnForUpdate(r.Context(), sourceColumnID)
+		if err != nil {
+			s.logDBError("list_source_column_tasks", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		i := 0
+		for _, row := range sourceRows {
+			if row.ID == task.ID {
+				continue
+			}
+			i++
+			if err := qtx.UpdateTaskPosition(r.Context(), db.UpdateTaskPositionParams{
+				ID:       row.ID,
+				Position: int32(i * 10),
+			}); err != nil {
+				s.logDBError("update_source_task_position", err)
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+		}
+	}
+
+	var movedTask db.Task
+	for i, taskID := range targetIDs {
+		newPos := int32((i + 1) * 10)
+		if taskID == task.ID {
+			movedTask, err = qtx.UpdateTaskColumnAndPosition(r.Context(), db.UpdateTaskColumnAndPositionParams{
+				ID:       task.ID,
+				ColumnID: targetColumnID,
+				Position: newPos,
+			})
+			if err != nil {
+				s.logDBError("move_task_column", err)
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+			continue
+		}
+		if err := qtx.UpdateTaskPosition(r.Context(), db.UpdateTaskPositionParams{
+			ID:       taskID,
+			Position: newPos,
+		}); err != nil {
+			s.logDBError("update_target_task_position", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+	if sourceColumnID != targetColumnID {
+		if _, err := qtx.CreateActivity(r.Context(), db.CreateActivityParams{
+			TaskID: task.ID,
+			Kind:   "system",
+			Body:   fmt.Sprintf("Kolom diubah dari %s ke %s", colNames[sourceColumnID], colNames[targetColumnID]),
+		}); err != nil {
+			s.logDBError("create_move_activity", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logDBError("commit_move_task", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	item, err := s.taskItem(r.Context(), s.queries, movedTask)
+	if err != nil {
+		s.logDBError("task_item_after_move", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}

@@ -18,16 +18,13 @@ const (
 	maxTitleRunes           = 160
 	maxDescriptionRunes     = 10000
 	maxWorkspaceNameRunes   = 60
+	maxColumnNameRunes      = 40
 	maxLabelNameRunes       = 40
 	maxChecklistTitleRunes  = 200
 	maxAttachmentTitleRunes = 160
 	maxAttachmentURLRunes   = 2048
 	maxActivityBodyRunes    = 2000
 )
-
-func validStatus(s string) bool {
-	return s == "belum" || s == "berjalan" || s == "selesai"
-}
 
 func validPriority(s string) bool {
 	return s == "rendah" || s == "sedang" || s == "tinggi"
@@ -65,6 +62,18 @@ func validateWorkspaceName(raw string) (string, error) {
 	n := utf8.RuneCountInString(name)
 	if n < 1 || n > maxWorkspaceNameRunes {
 		return "", fmt.Errorf("name wajib 1-%d karakter", maxWorkspaceNameRunes)
+	}
+	return name, nil
+}
+
+func validateColumnName(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("name mengandung karakter tidak valid")
+	}
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > maxColumnNameRunes {
+		return "", fmt.Errorf("name wajib 1-%d karakter", maxColumnNameRunes)
 	}
 	return name, nil
 }

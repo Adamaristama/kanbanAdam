@@ -48,13 +48,17 @@ func TestTasksCRUD(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum := e.defaultColumnID(token, 1, "Belum")
+	berjalan := e.defaultColumnID(token, 1, "Berjalan")
+	selesai := e.defaultColumnID(token, 1, "Selesai")
+
 	// Tanpa sesi -> 401.
 	assertErrorResponse(t, e.do(http.MethodGet, "/api/tasks", "", "", ""), http.StatusUnauthorized)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","status":"belum","priority":"rendah"}`, "", testOrigin), http.StatusUnauthorized)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{}`, "", testOrigin), http.StatusUnauthorized)
 
 	// Mutasi tanpa Origin / Origin salah -> 403.
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","status":"belum","priority":"rendah"}`, token, ""), http.StatusForbidden)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","status":"belum","priority":"rendah"}`, token, "https://jahat.example"), http.StatusForbidden)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{}`, token, ""), http.StatusForbidden)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{}`, token, "https://jahat.example"), http.StatusForbidden)
 
 	// List kosong -> items [] bukan null.
 	empty := e.do(http.MethodGet, "/api/tasks", "", token, "")
@@ -69,14 +73,15 @@ func TestTasksCRUD(t *testing.T) {
 	created := e.createTask(token, mustJSON(t, map[string]any{
 		"title":       "  Tugas Pertama  ",
 		"description": "Deskripsi awal",
-		"status":      "berjalan",
+		"column_id":   berjalan,
 		"priority":    "tinggi",
 		"due_date":    "2027-01-04",
 	}))
 	if created.ID != 1 || created.Title != "Tugas Pertama" || created.Description != "Deskripsi awal" {
 		t.Errorf("created=%+v", created)
 	}
-	if created.Status != "berjalan" || created.Priority != "tinggi" || created.Position != 0 {
+	if created.ColumnID != berjalan || created.ColumnName != "Berjalan" || created.ColumnIsDone ||
+		created.Priority != "tinggi" || created.Position != 10 {
 		t.Errorf("created=%+v", created)
 	}
 	if created.DueDate == nil || *created.DueDate != "2027-01-04" {
@@ -85,23 +90,24 @@ func TestTasksCRUD(t *testing.T) {
 
 	// Create minimal -> description "" dan due_date null.
 	minimal := e.createTask(token, mustJSON(t, map[string]any{
-		"title":    "Tugas Kedua",
-		"status":   "belum",
-		"priority": "rendah",
+		"title":     "Tugas Kedua",
+		"column_id": belum,
+		"priority":  "rendah",
 	}))
 	if minimal.ID != 2 || minimal.Description != "" || minimal.DueDate != nil {
 		t.Errorf("minimal=%+v", minimal)
 	}
 
-	// PATCH parsial: hanya status berubah.
-	patch := e.do(http.MethodPatch, "/api/tasks/2", `{"status":"selesai"}`, token, testOrigin)
+	// PATCH parsial: hanya column_id berubah.
+	patch := e.do(http.MethodPatch, "/api/tasks/2", mustJSON(t, map[string]any{"column_id": selesai}), token, testOrigin)
 	if patch.Code != http.StatusOK {
 		t.Fatalf("patch status=%d body=%s", patch.Code, patch.Body.String())
 	}
 	patched := decodeBody[struct {
 		Item taskResponse `json:"item"`
 	}](t, patch).Item
-	if patched.Status != "selesai" || patched.Title != "Tugas Kedua" || patched.Priority != "rendah" {
+	if patched.ColumnID != selesai || patched.ColumnName != "Selesai" || !patched.ColumnIsDone ||
+		patched.Title != "Tugas Kedua" || patched.Priority != "rendah" {
 		t.Errorf("patch parsial salah: %+v", patched)
 	}
 
@@ -163,14 +169,14 @@ func TestTasksCRUD(t *testing.T) {
 	}
 
 	// JSON ketat pada create/patch.
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","status":"belum","priority":"rendah","extra":1}`, token, testOrigin), http.StatusBadRequest)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","status":"belum","priority":"rendah"}{"x":1}`, token, testOrigin), http.StatusBadRequest)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","column_id":1,"priority":"rendah","extra":1}`, token, testOrigin), http.StatusBadRequest)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":"A","column_id":1,"priority":"rendah"}{"x":1}`, token, testOrigin), http.StatusBadRequest)
 	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"title":`, token, testOrigin), http.StatusBadRequest)
 	assertErrorResponse(t, e.do(http.MethodPatch, "/api/tasks/2", `{"title":"A","unknown":true}`, token, testOrigin), http.StatusBadRequest)
 	assertErrorResponse(t, e.do(http.MethodPatch, "/api/tasks/2", `{"title":"A"} {"x":1}`, token, testOrigin), http.StatusBadRequest)
 
 	// Null untuk field non-nullable ditolak.
-	for _, body := range []string{`{"title":null}`, `{"description":null}`, `{"status":null}`, `{"priority":null}`, `{"position":null}`} {
+	for _, body := range []string{`{"title":null}`, `{"description":null}`, `{"column_id":null}`, `{"priority":null}`, `{"position":null}`} {
 		assertErrorResponse(t, e.do(http.MethodPatch, "/api/tasks/2", body, token, testOrigin), http.StatusBadRequest)
 	}
 }
@@ -179,8 +185,10 @@ func TestTaskValidationAndBoundaries(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum := e.defaultColumnID(token, 1, "Belum")
+	belumLain := e.defaultColumnID(token, 2, "Belum")
 	valid := func(overrides map[string]any) map[string]any {
-		m := map[string]any{"title": "Judul", "status": "belum", "priority": "sedang"}
+		m := map[string]any{"title": "Judul", "column_id": belum, "priority": "sedang"}
 		for k, v := range overrides {
 			m[k] = v
 		}
@@ -190,17 +198,19 @@ func TestTaskValidationAndBoundaries(t *testing.T) {
 		return e.do(http.MethodPost, "/api/tasks", mustJSON(t, v), token, testOrigin).Code
 	}
 
-	// Enum & field wajib invalid.
-	if code := post(valid(map[string]any{"status": "archived"})); code != http.StatusBadRequest {
-		t.Errorf("status invalid=%d", code)
+	// Field wajib & kolom invalid/lintas workspace.
+	for _, bad := range []any{0, -1, 99999, belumLain, "belum"} {
+		if code := post(valid(map[string]any{"column_id": bad})); code != http.StatusBadRequest {
+			t.Errorf("column_id %v=%d", bad, code)
+		}
 	}
 	if code := post(valid(map[string]any{"priority": "urgent"})); code != http.StatusBadRequest {
 		t.Errorf("priority invalid=%d", code)
 	}
 	if code := post(map[string]any{"title": "A", "priority": "sedang"}); code != http.StatusBadRequest {
-		t.Errorf("tanpa status=%d", code)
+		t.Errorf("tanpa column_id=%d", code)
 	}
-	if code := post(map[string]any{"title": "A", "status": "belum"}); code != http.StatusBadRequest {
+	if code := post(map[string]any{"title": "A", "column_id": belum}); code != http.StatusBadRequest {
 		t.Errorf("tanpa priority=%d", code)
 	}
 	if code := post(valid(map[string]any{"title": ""})); code != http.StatusBadRequest {
@@ -261,7 +271,7 @@ func TestTaskValidationAndBoundaries(t *testing.T) {
 
 	// PATCH invalid enum/due_date/id.
 	path := "/api/tasks/" + strconv.FormatInt(created.ID, 10)
-	for _, body := range []string{`{"status":"x"}`, `{"priority":"x"}`, `{"due_date":"2027-1-1"}`} {
+	for _, body := range []string{`{"column_id":0}`, `{"column_id":99999}`, `{"column_id":` + strconv.FormatInt(belumLain, 10) + `}`, `{"priority":"x"}`, `{"due_date":"2027-1-1"}`} {
 		assertErrorResponse(t, e.do(http.MethodPatch, path, body, token, testOrigin), http.StatusBadRequest)
 	}
 
@@ -274,9 +284,14 @@ func TestTaskFiltersAndOrdering(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	colIDs := map[string]int64{
+		"belum":    e.defaultColumnID(token, 1, "Belum"),
+		"berjalan": e.defaultColumnID(token, 1, "Berjalan"),
+		"selesai":  e.defaultColumnID(token, 1, "Selesai"),
+	}
 	mk := func(title, desc, status, priority string, pos int) taskResponse {
 		task := e.createTask(token, mustJSON(t, map[string]any{
-			"title": title, "description": desc, "status": status, "priority": priority,
+			"title": title, "description": desc, "column_id": colIDs[status], "priority": priority,
 		}))
 		if pos != 0 {
 			rec := e.do(http.MethodPatch, "/api/tasks/"+strconv.FormatInt(task.ID, 10), mustJSON(t, map[string]any{"position": pos}), token, testOrigin)
@@ -293,7 +308,7 @@ func TestTaskFiltersAndOrdering(t *testing.T) {
 	d := mk("Delta Selesai", "arsip", "selesai", "sedang", 0)
 	_ = mk("Epsilon Rilis", "catatan biasa", "belum", "rendah", 10)
 
-	// Urutan status, position ASC, id ASC.
+	// Urutan kolom (position, id), lalu position ASC, id ASC.
 	all := e.listTasks(token, "")
 	ids := make([]int64, 0, len(all))
 	for _, it := range all {
@@ -342,17 +357,18 @@ func TestTaskSearchLiteralSpecialChars(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum := e.defaultColumnID(token, 1, "Belum")
 	percent := e.createTask(token, mustJSON(t, map[string]any{
-		"title": "Diskon 50% akhir tahun", "status": "belum", "priority": "sedang",
+		"title": "Diskon 50% akhir tahun", "column_id": belum, "priority": "sedang",
 	}))
 	underscore := e.createTask(token, mustJSON(t, map[string]any{
-		"title": "Cek_data stok", "status": "belum", "priority": "sedang",
+		"title": "Cek_data stok", "column_id": belum, "priority": "sedang",
 	}))
 	backslash := e.createTask(token, mustJSON(t, map[string]any{
-		"title": `Path C:\arsip`, "status": "belum", "priority": "sedang",
+		"title": `Path C:\arsip`, "column_id": belum, "priority": "sedang",
 	}))
 	e.createTask(token, mustJSON(t, map[string]any{
-		"title": "Laporan biasa", "description": "tanpa simbol", "status": "belum", "priority": "sedang",
+		"title": "Laporan biasa", "description": "tanpa simbol", "column_id": belum, "priority": "sedang",
 	}))
 
 	cases := []struct {
@@ -381,8 +397,9 @@ func TestTaskInvalidBytesAndDuplicateKey(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum := e.defaultColumnID(token, 1, "Belum")
 	base := func(overrides map[string]any) map[string]any {
-		m := map[string]any{"title": "Judul", "status": "belum", "priority": "sedang"}
+		m := map[string]any{"title": "Judul", "column_id": belum, "priority": "sedang"}
 		for k, v := range overrides {
 			m[k] = v
 		}

@@ -65,13 +65,32 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ws, err := s.queries.CreateWorkspace(r.Context(), name)
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logDBError("begin_create_workspace", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := s.queries.WithTx(tx)
+
+	ws, err := qtx.CreateWorkspace(r.Context(), name)
 	if err != nil {
 		if isUniqueViolation(err) {
 			writeError(w, http.StatusConflict, "nama workspace sudah dipakai")
 			return
 		}
 		s.logDBError("create_workspace", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if err := qtx.CreateDefaultColumnsForWorkspace(r.Context(), ws.ID); err != nil {
+		s.logDBError("create_default_columns", err)
+		writeError(w, http.StatusInternalServerError, "kesalahan internal")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logDBError("commit_create_workspace", err)
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}

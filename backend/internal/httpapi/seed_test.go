@@ -56,25 +56,27 @@ func TestSeedIdempotentAndMigration(t *testing.T) {
 	token, _ := e.login()
 	items := e.listTasks(token, "")
 	type expected struct {
-		title, desc, status, priority, start, due string
-		pos                                       int32
+		title, desc, columnName, priority, start, due string
+		isDone                                        bool
+		pos                                           int32
 	}
 	want := []expected{
-		{"Susun jadwal rilis mingguan", "Samakan urutan pekerjaan dan tenggat tim untuk minggu ini.", "belum", "tinggi", "2026-12-29", "2027-01-04", 10},
-		{"Rapikan catatan rapat desain", "Ringkas keputusan dan tindak lanjut dari pertemuan terakhir.", "belum", "sedang", "2026-12-30", "2027-01-06", 20},
-		{"Cek daftar belanja bulanan", "Bandingkan stok dapur dengan kebutuhan akhir bulan.", "belum", "rendah", "2026-12-28", "2026-12-29", 30},
-		{"Bayar tagihan listrik rumah", "Pastikan pembayaran selesai sebelum tanggal jatuh tempo.", "berjalan", "tinggi", "2026-12-20", "2026-12-31", 10},
-		{"Perbarui cadangan dokumen lokal", "Salin berkas penting ke drive cadangan dan cek hasilnya.", "berjalan", "sedang", "2026-12-29", "2027-01-03", 20},
-		{"Rencanakan jadwal olahraga", "Atur tiga sesi ringan untuk pekan depan.", "berjalan", "rendah", "2026-12-30", "2027-01-09", 30},
-		{"Arsipkan kuitansi bulan lalu", "Kelompokkan bukti pengeluaran dan simpan dalam satu folder.", "selesai", "sedang", "2026-12-01", "2026-12-30", 10},
-		{"Kirim ulang ringkasan proyek", "Teruskan catatan progres terbaru ke penerima yang belum menerima.", "selesai", "tinggi", "2026-12-30", "2027-01-05", 20},
+		{"Susun jadwal rilis mingguan", "Samakan urutan pekerjaan dan tenggat tim untuk minggu ini.", "Belum", "tinggi", "2026-12-29", "2027-01-04", false, 10},
+		{"Rapikan catatan rapat desain", "Ringkas keputusan dan tindak lanjut dari pertemuan terakhir.", "Belum", "sedang", "2026-12-30", "2027-01-06", false, 20},
+		{"Cek daftar belanja bulanan", "Bandingkan stok dapur dengan kebutuhan akhir bulan.", "Belum", "rendah", "2026-12-28", "2026-12-29", false, 30},
+		{"Bayar tagihan listrik rumah", "Pastikan pembayaran selesai sebelum tanggal jatuh tempo.", "Berjalan", "tinggi", "2026-12-20", "2026-12-31", false, 10},
+		{"Perbarui cadangan dokumen lokal", "Salin berkas penting ke drive cadangan dan cek hasilnya.", "Berjalan", "sedang", "2026-12-29", "2027-01-03", false, 20},
+		{"Rencanakan jadwal olahraga", "Atur tiga sesi ringan untuk pekan depan.", "Berjalan", "rendah", "2026-12-30", "2027-01-09", false, 30},
+		{"Arsipkan kuitansi bulan lalu", "Kelompokkan bukti pengeluaran dan simpan dalam satu folder.", "Selesai", "sedang", "2026-12-01", "2026-12-30", true, 10},
+		{"Kirim ulang ringkasan proyek", "Teruskan catatan progres terbaru ke penerima yang belum menerima.", "Selesai", "tinggi", "2026-12-30", "2027-01-05", true, 20},
 	}
 	if len(items) != len(want) {
 		t.Fatalf("items aktif=%d want=%d", len(items), len(want))
 	}
 	for i, w := range want {
 		it := items[i]
-		if it.Title != w.title || it.Description != w.desc || it.Status != w.status ||
+		if it.Title != w.title || it.Description != w.desc || it.ColumnName != w.columnName ||
+			it.ColumnIsDone != w.isDone || it.ColumnID == 0 ||
 			it.Priority != w.priority || it.Position != w.pos {
 			t.Errorf("seed[%d] salah: %+v want=%+v", i, it, w)
 		}
@@ -108,7 +110,8 @@ func TestSeedSkipsWhenTasksNotEmpty(t *testing.T) {
 	ctx := context.Background()
 
 	token, _ := e.login()
-	created := e.createTask(token, `{"title":"Tugas Kustom","status":"belum","priority":"rendah"}`)
+	belum := e.defaultColumnID(token, 1, "Belum")
+	created := e.createTask(token, mustJSON(t, map[string]any{"title": "Tugas Kustom", "column_id": belum, "priority": "rendah"}))
 
 	n, err := db.Seed(ctx, testPool)
 	if err != nil {
@@ -130,8 +133,9 @@ func TestSeedUpgradesLabelsOnlyWhenWorkspaceHasNone(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
 	token, _ := e.login()
+	belum := e.defaultColumnID(token, 1, "Belum")
 	// Simulasikan DB v1.1: sudah ada task, belum ada label.
-	_ = e.createTask(token, `{"title":"Tugas lama","status":"belum","priority":"sedang"}`)
+	_ = e.createTask(token, mustJSON(t, map[string]any{"title": "Tugas lama", "column_id": belum, "priority": "sedang"}))
 
 	n, err := db.Seed(ctx, testPool)
 	if err != nil {

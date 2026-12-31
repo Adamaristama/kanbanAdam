@@ -27,7 +27,6 @@ type Task struct {
 	ID          int64
 	Title       string
 	Description string
-	Status      string
 	Priority    string
 	DueDate     pgtype.Date
 	Position    int32
@@ -36,6 +35,7 @@ type Task struct {
 	WorkspaceID int64
 	StartDate   pgtype.Date
 	ArchivedAt  pgtype.Timestamptz
+	ColumnID    int64
 }
 
 type TaskActivity struct {
@@ -74,4 +74,14 @@ type Workspace struct {
 	Name      string
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+}
+
+type WorkspaceColumn struct {
+	ID          int64
+	WorkspaceID int64
+	Name        string
+	Position    int32
+	IsDone      bool
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
 }

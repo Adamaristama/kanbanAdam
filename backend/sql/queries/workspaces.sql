@@ -33,6 +33,9 @@ INSERT INTO workspaces (name) VALUES ('Pribadi'), ('Pekerjaan') ON CONFLICT DO N
 -- name: LockWorkspaces :many
 SELECT id FROM workspaces ORDER BY id ASC FOR UPDATE;
 
+-- name: LockWorkspace :one
+SELECT id FROM workspaces WHERE id = $1 FOR UPDATE;
+
 -- name: CreateWorkspace :one
 INSERT INTO workspaces (name)
 VALUES ($1)

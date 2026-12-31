@@ -16,7 +16,7 @@ UPDATE tasks
 SET archived_at = now(),
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 `
 
 func (q *Queries) ArchiveTask(ctx context.Context, id int64) (Task, error) {
@@ -26,7 +26,6 @@ func (q *Queries) ArchiveTask(ctx context.Context, id int64) (Task, error) {
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -35,6 +34,7 @@ func (q *Queries) ArchiveTask(ctx context.Context, id int64) (Task, error) {
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
 }
@@ -62,16 +62,16 @@ func (q *Queries) CountTasks(ctx context.Context) (int64, error) {
 }
 
 const createTask = `-- name: CreateTask :one
-INSERT INTO tasks (workspace_id, title, description, status, priority, start_date, due_date, position)
+INSERT INTO tasks (workspace_id, title, description, column_id, priority, start_date, due_date, position)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 `
 
 type CreateTaskParams struct {
 	WorkspaceID int64
 	Title       string
 	Description string
-	Status      string
+	ColumnID    int64
 	Priority    string
 	StartDate   pgtype.Date
 	DueDate     pgtype.Date
@@ -83,7 +83,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.WorkspaceID,
 		arg.Title,
 		arg.Description,
-		arg.Status,
+		arg.ColumnID,
 		arg.Priority,
 		arg.StartDate,
 		arg.DueDate,
@@ -94,7 +94,6 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -103,6 +102,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
 }
@@ -121,7 +121,7 @@ func (q *Queries) DeleteTask(ctx context.Context, id int64) (int64, error) {
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+SELECT id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 FROM tasks
 WHERE id = $1
 `
@@ -133,7 +133,6 @@ func (q *Queries) GetTask(ctx context.Context, id int64) (Task, error) {
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -142,12 +141,13 @@ func (q *Queries) GetTask(ctx context.Context, id int64) (Task, error) {
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
 }
 
 const getTaskForUpdate = `-- name: GetTaskForUpdate :one
-SELECT id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+SELECT id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -160,7 +160,6 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id int64) (Task, error) 
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -169,8 +168,43 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id int64) (Task, error) 
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
+}
+
+const listActiveTasksByColumnForUpdate = `-- name: ListActiveTasksByColumnForUpdate :many
+SELECT id, position
+FROM tasks
+WHERE column_id = $1
+  AND archived_at IS NULL
+ORDER BY position ASC, id ASC
+FOR UPDATE
+`
+
+type ListActiveTasksByColumnForUpdateRow struct {
+	ID       int64
+	Position int32
+}
+
+func (q *Queries) ListActiveTasksByColumnForUpdate(ctx context.Context, columnID int64) ([]ListActiveTasksByColumnForUpdateRow, error) {
+	rows, err := q.db.Query(ctx, listActiveTasksByColumnForUpdate, columnID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveTasksByColumnForUpdateRow
+	for rows.Next() {
+		var i ListActiveTasksByColumnForUpdateRow
+		if err := rows.Scan(&i.ID, &i.Position); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTasks = `-- name: ListTasks :many
@@ -181,13 +215,15 @@ WITH params AS (
            $4::bigint AS label_id,
            $5::boolean AS archived
 )
-SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date, t.position,
+SELECT t.id, t.title, t.description, t.column_id, wc.name AS column_name, wc.is_done AS column_is_done,
+       t.priority, t.due_date, t.position,
        t.created_at, t.updated_at, t.workspace_id, t.start_date, t.archived_at,
        (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = t.id AND ci.is_done)::bigint AS checklist_done,
        (SELECT count(*) FROM task_checklist_items ci WHERE ci.task_id = t.id)::bigint AS checklist_total,
        (SELECT count(*) FROM task_attachments a WHERE a.task_id = t.id)::bigint AS attachment_count,
        (SELECT count(*) FROM task_activities ac WHERE ac.task_id = t.id AND ac.kind = 'comment')::bigint AS comment_count
-FROM tasks t, params p
+FROM tasks t
+JOIN workspace_columns wc ON wc.id = t.column_id AND wc.workspace_id = t.workspace_id, params p
 WHERE t.workspace_id = p.workspace_id
   AND ((p.archived AND t.archived_at IS NOT NULL) OR (NOT p.archived AND t.archived_at IS NULL))
   AND (p.priority IS NULL OR t.priority = p.priority)
@@ -199,11 +235,7 @@ WHERE t.workspace_id = p.workspace_id
       OR t.title ILIKE '%' || p.q || '%' ESCAPE '\'
       OR t.description ILIKE '%' || p.q || '%' ESCAPE '\'
   )
-ORDER BY CASE t.status
-    WHEN 'belum' THEN 0
-    WHEN 'berjalan' THEN 1
-    ELSE 2
-END, t.position ASC, t.id ASC
+ORDER BY wc.position ASC, wc.id ASC, t.position ASC, t.id ASC
 `
 
 type ListTasksParams struct {
@@ -218,7 +250,9 @@ type ListTasksRow struct {
 	ID              int64
 	Title           string
 	Description     string
-	Status          string
+	ColumnID        int64
+	ColumnName      string
+	ColumnIsDone    bool
 	Priority        string
 	DueDate         pgtype.Date
 	Position        int32
@@ -252,7 +286,9 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 			&i.ID,
 			&i.Title,
 			&i.Description,
-			&i.Status,
+			&i.ColumnID,
+			&i.ColumnName,
+			&i.ColumnIsDone,
 			&i.Priority,
 			&i.DueDate,
 			&i.Position,
@@ -276,12 +312,26 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTas
 	return items, nil
 }
 
+const nextTaskPosition = `-- name: NextTaskPosition :one
+SELECT LEAST(COALESCE(MAX(position)::bigint, 0) + 10, 2147483647)::integer AS position
+FROM tasks
+WHERE column_id = $1
+  AND archived_at IS NULL
+`
+
+func (q *Queries) NextTaskPosition(ctx context.Context, columnID int64) (int32, error) {
+	row := q.db.QueryRow(ctx, nextTaskPosition, columnID)
+	var position int32
+	err := row.Scan(&position)
+	return position, err
+}
+
 const restoreTask = `-- name: RestoreTask :one
 UPDATE tasks
 SET archived_at = NULL,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 `
 
 func (q *Queries) RestoreTask(ctx context.Context, id int64) (Task, error) {
@@ -291,7 +341,6 @@ func (q *Queries) RestoreTask(ctx context.Context, id int64) (Task, error) {
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -300,6 +349,7 @@ func (q *Queries) RestoreTask(ctx context.Context, id int64) (Task, error) {
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
 }
@@ -384,21 +434,21 @@ const updateTask = `-- name: UpdateTask :one
 UPDATE tasks
 SET title = $2,
     description = $3,
-    status = $4,
+    column_id = $4,
     priority = $5,
     start_date = $6,
     due_date = $7,
     position = $8,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
 `
 
 type UpdateTaskParams struct {
 	ID          int64
 	Title       string
 	Description string
-	Status      string
+	ColumnID    int64
 	Priority    string
 	StartDate   pgtype.Date
 	DueDate     pgtype.Date
@@ -410,7 +460,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		arg.ID,
 		arg.Title,
 		arg.Description,
-		arg.Status,
+		arg.ColumnID,
 		arg.Priority,
 		arg.StartDate,
 		arg.DueDate,
@@ -421,7 +471,6 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.ID,
 		&i.Title,
 		&i.Description,
-		&i.Status,
 		&i.Priority,
 		&i.DueDate,
 		&i.Position,
@@ -430,6 +479,59 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.WorkspaceID,
 		&i.StartDate,
 		&i.ArchivedAt,
+		&i.ColumnID,
 	)
 	return i, err
+}
+
+const updateTaskColumnAndPosition = `-- name: UpdateTaskColumnAndPosition :one
+UPDATE tasks
+SET column_id = $2,
+    position = $3,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
+`
+
+type UpdateTaskColumnAndPositionParams struct {
+	ID       int64
+	ColumnID int64
+	Position int32
+}
+
+func (q *Queries) UpdateTaskColumnAndPosition(ctx context.Context, arg UpdateTaskColumnAndPositionParams) (Task, error) {
+	row := q.db.QueryRow(ctx, updateTaskColumnAndPosition, arg.ID, arg.ColumnID, arg.Position)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
+		&i.ColumnID,
+	)
+	return i, err
+}
+
+const updateTaskPosition = `-- name: UpdateTaskPosition :exec
+UPDATE tasks
+SET position = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateTaskPositionParams struct {
+	ID       int64
+	Position int32
+}
+
+func (q *Queries) UpdateTaskPosition(ctx context.Context, arg UpdateTaskPositionParams) error {
+	_, err := q.db.Exec(ctx, updateTaskPosition, arg.ID, arg.Position)
+	return err
 }

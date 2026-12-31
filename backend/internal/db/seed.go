@@ -113,7 +113,7 @@ var seedTasks = []seedTask{
 		Position:    10,
 		Labels:      []string{"Penting", "Rilis"},
 		Activities: []seedActivity{
-			{"system", "Status diubah dari belum ke berjalan"},
+			{"system", "Kolom diubah dari Belum ke Berjalan"},
 		},
 	},
 	{
@@ -172,10 +172,25 @@ var seedTasks = []seedTask{
 	},
 }
 
+func seedColumnName(status string) string {
+	switch status {
+	case "belum":
+		return "Belum"
+	case "berjalan":
+		return "Berjalan"
+	case "selesai":
+		return "Selesai"
+	}
+	return ""
+}
+
 // Seed ensures the default workspaces exist and inserts the fixed synthetic
 // v1.2 dataset into Pribadi only when the tasks table is empty.
 // It returns the number of inserted tasks (0 when skipped).
 func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	if err := EnsureDefaults(ctx, pool); err != nil {
+		return 0, fmt.Errorf("pastikan default seed: %w", err)
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("mulai transaksi seed: %w", err)
@@ -183,21 +198,28 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	defer tx.Rollback(ctx)
 
 	q := New(tx)
-	wsCount, err := q.CountWorkspaces(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("hitung workspaces: %w", err)
-	}
-	if wsCount == 0 {
-		if err := q.EnsureDefaultWorkspaces(ctx); err != nil {
-			return 0, fmt.Errorf("pastikan workspace default: %w", err)
-		}
-	}
 	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
 	if errors.Is(err, pgx.ErrNoRows) {
 		pribadiID, err = q.GetDefaultWorkspace(ctx)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("cari workspace tujuan seed: %w", err)
+	}
+
+	columnRows, err := q.ListColumnsByWorkspace(ctx, pribadiID)
+	if err != nil {
+		return 0, fmt.Errorf("baca kolom seed: %w", err)
+	}
+	columnIDs := make(map[string]int64, len(columnRows))
+	for _, c := range columnRows {
+		columnIDs[c.Name] = c.ID
+	}
+	fallbackColumnID := int64(0)
+	if len(columnRows) > 0 {
+		fallbackColumnID = columnRows[0].ID
+	}
+	if len(columnRows) == 0 {
+		return 0, errors.New("workspace tujuan seed tidak memiliki kolom")
 	}
 
 	existingLabels, err := q.ListLabelsByWorkspace(ctx, pribadiID)
@@ -242,11 +264,15 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("due_date seed tidak valid: %w", err)
 		}
+		columnID := columnIDs[seedColumnName(t.Status)]
+		if columnID == 0 {
+			columnID = fallbackColumnID
+		}
 		task, err := q.CreateTask(ctx, CreateTaskParams{
 			WorkspaceID: pribadiID,
 			Title:       t.Title,
 			Description: t.Description,
-			Status:      t.Status,
+			ColumnID:    columnID,
 			Priority:    t.Priority,
 			StartDate:   pgtype.Date{Time: startDate, Valid: true},
 			DueDate:     pgtype.Date{Time: dueDate, Valid: true},

@@ -10,9 +10,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Migrate applies all .sql files in fsys in lexical order. Files must be
-// idempotent because Migrate can be run repeatedly.
+// Migrate applies all .sql files in fsys in lexical order, recording each
+// applied file in schema_migrations. Files that are already recorded are
+// skipped, so a database upgraded from v1.2 (001..003 without the tracker)
+// applies 001..003 idempotently once and then records them.
 func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
+	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		filename TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	)`); err != nil {
+		return fmt.Errorf("siapkan schema_migrations: %w", err)
+	}
+
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return fmt.Errorf("baca direktori migrasi: %w", err)
@@ -27,19 +36,71 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
 	sort.Strings(names)
 
 	for _, name := range names {
+		var applied bool
+		if err := pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE filename = $1)`, name,
+		).Scan(&applied); err != nil {
+			return fmt.Errorf("cek migrasi %s: %w", name, err)
+		}
+		if applied {
+			continue
+		}
 		data, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return fmt.Errorf("baca migrasi %s: %w", name, err)
 		}
-		conn, err := pool.Acquire(ctx)
+		tx, err := pool.Begin(ctx)
 		if err != nil {
-			return fmt.Errorf("ambil koneksi untuk %s: %w", name, err)
+			return fmt.Errorf("mulai transaksi migrasi %s: %w", name, err)
 		}
-		_, execErr := conn.Conn().PgConn().Exec(ctx, string(data)).ReadAll()
-		conn.Release()
-		if execErr != nil {
-			return fmt.Errorf("jalankan migrasi %s: %w", name, execErr)
+		if _, err := tx.Exec(ctx, string(data)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("jalankan migrasi %s: %w", name, err)
 		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO schema_migrations (filename) VALUES ($1)`, name,
+		); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("catat migrasi %s: %w", name, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit migrasi %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// EnsureDefaults idempotently guarantees the default workspaces exist (when
+// the table is empty) and that every workspace without columns receives the
+// three default columns.
+func EnsureDefaults(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("mulai transaksi ensure defaults: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (name)
+		SELECT v.name FROM (VALUES ('Pribadi'), ('Pekerjaan')) AS v(name)
+		WHERE NOT EXISTS (SELECT 1 FROM workspaces)`); err != nil {
+		return fmt.Errorf("pastikan workspace default: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_columns (workspace_id, name, position, is_done)
+		SELECT w.id, d.name, d.position, d.is_done
+		FROM workspaces w
+		CROSS JOIN (
+			VALUES
+				('Belum', 10, false),
+				('Berjalan', 20, false),
+				('Selesai', 30, true)
+		) AS d(name, position, is_done)
+		WHERE NOT EXISTS (
+			SELECT 1 FROM workspace_columns wc WHERE wc.workspace_id = w.id
+		)`); err != nil {
+		return fmt.Errorf("pastikan kolom default: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit ensure defaults: %w", err)
 	}
 	return nil
 }

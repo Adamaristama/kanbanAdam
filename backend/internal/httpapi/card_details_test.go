@@ -132,8 +132,10 @@ func TestMigration003IdempotentSchema(t *testing.T) {
 		}
 	}
 	for _, idx := range []string{
-		"tasks_workspace_archived_status_position_id_idx",
+		"tasks_workspace_archived_column_position_id_idx",
 		"tasks_workspace_archived_priority_idx",
+		"workspace_columns_workspace_lower_name_uidx",
+		"workspace_columns_workspace_position_id_idx",
 		"labels_workspace_lower_name_uidx",
 		"task_checklist_items_task_position_id_idx",
 		"task_attachments_task_id_idx",
@@ -154,8 +156,9 @@ func TestTaskDatesAndDescriptionBoundaries(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum := e.defaultColumnID(token, 1, "Belum")
 	base := func(overrides map[string]any) map[string]any {
-		m := map[string]any{"title": "Tanggal", "status": "belum", "priority": "sedang"}
+		m := map[string]any{"title": "Tanggal", "column_id": belum, "priority": "sedang"}
 		for k, v := range overrides {
 			m[k] = v
 		}
@@ -218,6 +221,7 @@ func TestTaskDatesAndDescriptionBoundaries(t *testing.T) {
 func TestLabelCRUDAndIsolation(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
+	belum := e.defaultColumnID(token, 1, "Belum")
 
 	colors := []string{"blue", "teal", "green", "amber", "orange", "red", "purple", "slate"}
 	labels := make([]labelResponse, 0, len(colors))
@@ -278,17 +282,17 @@ func TestLabelCRUDAndIsolation(t *testing.T) {
 
 	// Isolasi label lintas workspace saat dipasang ke task.
 	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", mustJSON(t, map[string]any{
-		"title": "Tugas isolasi", "status": "belum", "priority": "sedang", "label_ids": []int64{other.ID},
+		"title": "Tugas isolasi", "column_id": belum, "priority": "sedang", "label_ids": []int64{other.ID},
 	}), token, testOrigin), http.StatusBadRequest)
 	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", mustJSON(t, map[string]any{
-		"title": "Tugas label hilang", "status": "belum", "priority": "sedang", "label_ids": []int64{99999},
+		"title": "Tugas label hilang", "column_id": belum, "priority": "sedang", "label_ids": []int64{99999},
 	}), token, testOrigin), http.StatusBadRequest)
 	if n := countRows(t, "tasks"); n != 0 {
 		t.Errorf("task gagal label seharusnya rollback: %d", n)
 	}
 
 	task := e.createTask(token, mustJSON(t, map[string]any{
-		"title": "Tugas label", "status": "belum", "priority": "sedang", "label_ids": []int64{first.ID},
+		"title": "Tugas label", "column_id": belum, "priority": "sedang", "label_ids": []int64{first.ID},
 	}))
 	if len(task.Labels) != 1 || task.Labels[0].ID != first.ID {
 		t.Errorf("labels task=%+v", task.Labels)
@@ -331,9 +335,11 @@ func TestTaskListLabelFilterCountsAndArchive(t *testing.T) {
 
 	la := e.createLabel(token, 1, "Alpha", "blue")
 	lb := e.createLabel(token, 1, "Beta", "teal")
+	belum := e.defaultColumnID(token, 1, "Belum")
+	belumKerja := e.defaultColumnID(token, 2, "Belum")
 	mk := func(title, priority string, labels []int64) taskResponse {
 		return e.createTask(token, mustJSON(t, map[string]any{
-			"workspace_id": 1, "title": title, "status": "belum", "priority": priority, "label_ids": labels,
+			"workspace_id": 1, "title": title, "column_id": belum, "priority": priority, "label_ids": labels,
 		}))
 	}
 	t1 := mk("Satu", "tinggi", []int64{la.ID})
@@ -428,7 +434,7 @@ func TestTaskListLabelFilterCountsAndArchive(t *testing.T) {
 	}
 
 	// Workspace dengan tugas terarsip tidak boleh dihapus (409).
-	wsTask := e.createTask(token, `{"workspace_id":2,"title":"Kerja arsip","status":"belum","priority":"rendah"}`)
+	wsTask := e.createTask(token, mustJSON(t, map[string]any{"workspace_id": 2, "title": "Kerja arsip", "column_id": belumKerja, "priority": "rendah"}))
 	if rec := e.do(http.MethodPost, "/api/tasks/"+strconv.FormatInt(wsTask.ID, 10)+"/archive", "", token, testOrigin); rec.Code != http.StatusOK {
 		t.Fatalf("archive tugas pekerjaan=%d", rec.Code)
 	}
@@ -467,7 +473,8 @@ func TestTaskListLabelFilterCountsAndArchive(t *testing.T) {
 func TestChecklistCRUDAndAggregates(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
-	task := e.createTask(token, `{"title":"Checklist","status":"belum","priority":"sedang"}`)
+	belum := e.defaultColumnID(token, 1, "Belum")
+	task := e.createTask(token, mustJSON(t, map[string]any{"title": "Checklist", "column_id": belum, "priority": "sedang"}))
 	taskPath := "/api/tasks/" + strconv.FormatInt(task.ID, 10)
 
 	item1 := e.createChecklist(token, task.ID, "  Pertama  ")
@@ -528,7 +535,8 @@ func TestChecklistCRUDAndAggregates(t *testing.T) {
 func TestAttachmentsValidationAndCRUD(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
-	task := e.createTask(token, `{"title":"Lampiran","status":"belum","priority":"sedang"}`)
+	belum := e.defaultColumnID(token, 1, "Belum")
+	task := e.createTask(token, mustJSON(t, map[string]any{"title": "Lampiran", "column_id": belum, "priority": "sedang"}))
 	taskPath := "/api/tasks/" + strconv.FormatInt(task.ID, 10)
 
 	a1 := e.createAttachment(token, task.ID, "  Docs  ", "http://example.com/docs")
@@ -585,7 +593,9 @@ func TestAttachmentsValidationAndCRUD(t *testing.T) {
 func TestActivitiesManualAndAutoLog(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
-	task := e.createTask(token, `{"title":"Aktivitas","status":"belum","priority":"sedang"}`)
+	belum := e.defaultColumnID(token, 1, "Belum")
+	berjalan := e.defaultColumnID(token, 1, "Berjalan")
+	task := e.createTask(token, mustJSON(t, map[string]any{"title": "Aktivitas", "column_id": belum, "priority": "sedang"}))
 	taskPath := "/api/tasks/" + strconv.FormatInt(task.ID, 10)
 
 	c1 := e.createComment(token, task.ID, "  Catatan pertama  ")
@@ -599,16 +609,16 @@ func TestActivitiesManualAndAutoLog(t *testing.T) {
 	}
 	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks/99999/activities", `{"body":"X"}`, token, testOrigin), http.StatusNotFound)
 
-	// Pindah kolom -> auto-log system; status sama tidak menambah log.
-	if rec := e.do(http.MethodPatch, taskPath, `{"status":"berjalan"}`, token, testOrigin); rec.Code != http.StatusOK {
-		t.Fatalf("patch status=%d", rec.Code)
+	// Pindah kolom -> auto-log system; kolom sama tidak menambah log.
+	if rec := e.do(http.MethodPatch, taskPath, mustJSON(t, map[string]any{"column_id": berjalan}), token, testOrigin); rec.Code != http.StatusOK {
+		t.Fatalf("patch column=%d", rec.Code)
 	}
 	d1 := e.taskDetail(token, task.ID)
 	systemCount := 0
 	for _, a := range d1.Activities {
 		if a.Kind == "system" {
 			systemCount++
-			if !strings.Contains(a.Body, "berjalan") {
+			if a.Body != "Kolom diubah dari Belum ke Berjalan" {
 				t.Errorf("body auto-log=%q", a.Body)
 			}
 		}
@@ -616,8 +626,8 @@ func TestActivitiesManualAndAutoLog(t *testing.T) {
 	if systemCount != 1 {
 		t.Fatalf("jumlah system log setelah pindah=%d want=1", systemCount)
 	}
-	if rec := e.do(http.MethodPatch, taskPath, `{"status":"berjalan"}`, token, testOrigin); rec.Code != http.StatusOK {
-		t.Fatalf("patch status sama=%d", rec.Code)
+	if rec := e.do(http.MethodPatch, taskPath, mustJSON(t, map[string]any{"column_id": berjalan}), token, testOrigin); rec.Code != http.StatusOK {
+		t.Fatalf("patch kolom sama=%d", rec.Code)
 	}
 	d2 := e.taskDetail(token, task.ID)
 	sc2 := 0
@@ -680,10 +690,11 @@ func TestTaskDetailFull(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 	label := e.createLabel(token, 1, "Detail", "amber")
+	belum := e.defaultColumnID(token, 1, "Belum")
 	task := e.createTask(token, mustJSON(t, map[string]any{
 		"title":       "Detail lengkap",
 		"description": "Baris satu\nBaris dua",
-		"status":      "belum",
+		"column_id":   belum,
 		"priority":    "tinggi",
 		"start_date":  "2027-01-01",
 		"due_date":    "2027-01-05",

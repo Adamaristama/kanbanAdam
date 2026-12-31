@@ -46,6 +46,7 @@ func (e *testEnv) listTasksWithCounts(token, query string) ([]taskResponse, task
 func TestWorkspaceCRUD(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
+	belum := e.defaultColumnID(token, 1, "Belum")
 
 	// Auth & CSRF wajib.
 	assertErrorResponse(t, e.do(http.MethodGet, "/api/workspaces", "", "", ""), http.StatusUnauthorized)
@@ -116,7 +117,7 @@ func TestWorkspaceCRUD(t *testing.T) {
 	assertErrorResponse(t, e.do(http.MethodPatch, "/api/workspaces/3", `{"name":"pribadi"}`, token, testOrigin), http.StatusConflict)
 
 	// Task di Pribadi -> task_count tercermin dan PATCH mengembalikannya.
-	e.createTask(token, `{"title":"Tugas Pribadi","status":"belum","priority":"sedang"}`)
+	e.createTask(token, mustJSON(t, map[string]any{"title": "Tugas Pribadi", "column_id": belum, "priority": "sedang"}))
 	pribadiPatch := e.do(http.MethodPatch, "/api/workspaces/1", `{"name":"Pribadi"}`, token, testOrigin)
 	if pribadiPatch.Code != http.StatusOK {
 		t.Fatalf("patch pribadi status=%d body=%s", pribadiPatch.Code, pribadiPatch.Body.String())
@@ -161,12 +162,19 @@ func TestWorkspaceIsolationAndCounts(t *testing.T) {
 	e := newTestEnv(t)
 	token, _ := e.login()
 
+	belum1 := e.defaultColumnID(token, 1, "Belum")
+	belum2 := e.defaultColumnID(token, 2, "Belum")
+	selesai2 := e.defaultColumnID(token, 2, "Selesai")
 	mk := func(workspaceID int64, title, priority string) taskResponse {
+		columnID := belum1
+		if workspaceID == 2 {
+			columnID = belum2
+		}
 		return e.createTask(token, mustJSON(t, map[string]any{
 			"workspace_id": workspaceID,
 			"title":        title,
 			"description":  "deskripsi " + title,
-			"status":       "belum",
+			"column_id":    columnID,
 			"priority":     priority,
 		}))
 	}
@@ -241,20 +249,23 @@ func TestWorkspaceIsolationAndCounts(t *testing.T) {
 	}
 
 	// POST workspace_id: invalid 400, tidak ada 404, valid ke Pekerjaan.
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"workspace_id":0,"title":"X","status":"belum","priority":"rendah"}`, token, testOrigin), http.StatusBadRequest)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"workspace_id":-2,"title":"X","status":"belum","priority":"rendah"}`, token, testOrigin), http.StatusBadRequest)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"workspace_id":9999,"title":"X","status":"belum","priority":"rendah"}`, token, testOrigin), http.StatusNotFound)
-	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", `{"workspace_id":"1","title":"X","status":"belum","priority":"rendah"}`, token, testOrigin), http.StatusBadRequest)
+	badTask := func(workspaceID any) string {
+		return mustJSON(t, map[string]any{"workspace_id": workspaceID, "title": "X", "column_id": belum1, "priority": "rendah"})
+	}
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", badTask(0), token, testOrigin), http.StatusBadRequest)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", badTask(-2), token, testOrigin), http.StatusBadRequest)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", badTask(9999), token, testOrigin), http.StatusNotFound)
+	assertErrorResponse(t, e.do(http.MethodPost, "/api/tasks", badTask("1"), token, testOrigin), http.StatusBadRequest)
 
 	// PATCH/DELETE tetap bekerja dan mempertahankan workspace_id.
-	patch := e.do(http.MethodPatch, "/api/tasks/"+strconv.FormatInt(k2.ID, 10), `{"status":"selesai"}`, token, testOrigin)
+	patch := e.do(http.MethodPatch, "/api/tasks/"+strconv.FormatInt(k2.ID, 10), mustJSON(t, map[string]any{"column_id": selesai2}), token, testOrigin)
 	if patch.Code != http.StatusOK {
 		t.Fatalf("patch task Pekerjaan status=%d body=%s", patch.Code, patch.Body.String())
 	}
 	got := decodeBody[struct {
 		Item taskResponse `json:"item"`
 	}](t, patch).Item
-	if got.WorkspaceID != 2 || got.Status != "selesai" {
+	if got.WorkspaceID != 2 || got.ColumnID != selesai2 || got.ColumnName != "Selesai" || !got.ColumnIsDone {
 		t.Errorf("patch item=%+v", got)
 	}
 	if rec := e.do(http.MethodDelete, "/api/tasks/"+strconv.FormatInt(k2.ID, 10), "", token, testOrigin); rec.Code != http.StatusNoContent {
@@ -323,12 +334,20 @@ func TestMigration002IdempotentOldData(t *testing.T) {
 	_ = newTestEnv(t)
 	ctx := context.Background()
 
-	// Turunkan skema ke keadaan pra-002 lalu isi data lama.
+	// Turunkan skema ke keadaan pra-002 (hanya tabel tasks v1.0) lalu isi data lama.
 	for _, stmt := range []string{
-		"DROP TABLE IF EXISTS task_labels, task_checklist_items, task_attachments, task_activities, labels",
-		"ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_workspace_id_fkey",
-		"ALTER TABLE tasks DROP COLUMN IF EXISTS workspace_id",
-		"DROP TABLE IF EXISTS workspaces",
+		"DROP TABLE IF EXISTS task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions, schema_migrations CASCADE",
+		`CREATE TABLE tasks (
+			id BIGSERIAL PRIMARY KEY,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL CHECK (status IN ('belum', 'berjalan', 'selesai')),
+			priority TEXT NOT NULL CHECK (priority IN ('rendah', 'sedang', 'tinggi')),
+			due_date DATE NULL,
+			position INTEGER NOT NULL DEFAULT 0,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
 	} {
 		if _, err := testPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("siapkan skema lama: %v", err)
@@ -386,6 +405,14 @@ func TestMigration002IdempotentOldData(t *testing.T) {
 	if nullable != "NO" {
 		t.Errorf("workspace_id is_nullable=%q want=NO", nullable)
 	}
+	if err := testPool.QueryRow(ctx,
+		"SELECT is_nullable FROM information_schema.columns WHERE table_name='tasks' AND column_name='column_id'",
+	).Scan(&nullable); err != nil {
+		t.Fatal(err)
+	}
+	if nullable != "NO" {
+		t.Errorf("column_id is_nullable=%q want=NO", nullable)
+	}
 	var fkCount int64
 	if err := testPool.QueryRow(ctx,
 		"SELECT count(*) FROM pg_constraint WHERE conname='tasks_workspace_id_fkey' AND contype='f'",
@@ -394,5 +421,21 @@ func TestMigration002IdempotentOldData(t *testing.T) {
 	}
 	if fkCount != 1 {
 		t.Errorf("FK workspace_id=%d want=1", fkCount)
+	}
+	var colFkCount int64
+	if err := testPool.QueryRow(ctx,
+		"SELECT count(*) FROM pg_constraint WHERE conname='tasks_workspace_column_fkey' AND contype='f'",
+	).Scan(&colFkCount); err != nil {
+		t.Fatal(err)
+	}
+	if colFkCount != 1 {
+		t.Errorf("FK column_id=%d want=1", colFkCount)
+	}
+	var cols int64
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM workspace_columns WHERE workspace_id = $1", pribadiID).Scan(&cols); err != nil {
+		t.Fatal(err)
+	}
+	if cols != 3 {
+		t.Errorf("kolom default Pribadi=%d want=3", cols)
 	}
 }
