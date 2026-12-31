@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import type { Task } from '../lib/types';
-import { countsOf, jsonResponse, mockFetch, setPath, task } from './helpers';
+import { countsOf, defaultColumns, jsonResponse, mockFetch, setPath, task } from './helpers';
 
 function setNavigatorOnline(value: boolean): void {
   Object.defineProperty(window.navigator, 'onLine', { configurable: true, value });
@@ -25,6 +25,7 @@ describe('state wajib UI', () => {
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return new Promise<Response>(() => undefined);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -40,6 +41,7 @@ describe('state wajib UI', () => {
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) {
         calls += 1;
         if (calls === 1) return jsonResponse({ error: 'internal' }, 500);
@@ -63,6 +65,7 @@ describe('state wajib UI', () => {
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -81,7 +84,7 @@ describe('state wajib UI', () => {
   it('menampilkan banner offline dan menonaktifkan semua tombol mutasi', async () => {
     const user = userEvent.setup();
     const tasks: Task[] = [
-      task({ id: 1, title: 'Tugas contoh', status: 'belum', priority: 'sedang' }),
+      task({ id: 1, title: 'Tugas contoh', column_id: 1, column_name: 'Belum', column_is_done: false, priority: 'sedang' }),
     ];
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
@@ -89,6 +92,7 @@ describe('state wajib UI', () => {
         return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: tasks.length, archived_count: 0 }] });
       }
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       if (url === '/api/tasks/1') {
         return jsonResponse({ item: { ...tasks[0], checklist: [], attachments: [], activities: [] } });
@@ -113,7 +117,9 @@ describe('state wajib UI', () => {
     await user.click(screen.getByRole('button', { name: 'Tutup detail kartu' }));
 
     expect(screen.getByRole('button', { name: 'Tambah Tugas' })).toBeDisabled();
-    expect(screen.getByLabelText('Pindah status untuk Tugas contoh')).toBeDisabled();
+    expect(screen.getByLabelText('Pindah kolom untuk Tugas contoh')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Naikkan urutan kartu' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Turunkan urutan kartu' })).toBeDisabled();
     for (const logoutButton of screen.getAllByRole('button', { name: 'Keluar' })) {
       expect(logoutButton).toBeDisabled();
     }

@@ -13,8 +13,8 @@ export function todayWIB(now: Date = new Date()): string {
 
 export type DueBadge = 'Terlambat' | 'Hari ini' | null;
 
-export function dueBadge(task: Pick<Task, 'due_date' | 'status' | 'archived_at'>, today = todayWIB()): DueBadge {
-  if (!task.due_date || task.status === 'selesai' || task.archived_at) return null;
+export function dueBadge(task: Pick<Task, 'due_date' | 'column_is_done' | 'archived_at'>, today = todayWIB()): DueBadge {
+  if (!task.due_date || task.column_is_done || task.archived_at) return null;
   if (task.due_date < today) return 'Terlambat';
   if (task.due_date === today) return 'Hari ini';
   return null;

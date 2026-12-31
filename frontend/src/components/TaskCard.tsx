@@ -1,10 +1,11 @@
 import { AlertTriangle, Clock } from 'lucide-react';
-import { PRIORITY_LABEL, STATUS_LABEL, STATUS_ORDER, type Task, type TaskStatus } from '../lib/types';
+import { PRIORITY_LABEL, type Column, type Task } from '../lib/types';
 import { dueBadge } from '../lib/date';
 import {
   CalendarIcon,
   ChecklistIcon,
   ChevronDownIcon,
+  ChevronUpIcon,
   LinkIcon,
   MessageIcon,
   OpenIcon,
@@ -12,8 +13,14 @@ import {
 
 interface TaskCardProps {
   task: Task;
+  columns: Column[];
   disabled: boolean;
-  onMove: (task: Task, status: TaskStatus) => void;
+  orderDisabled: boolean;
+  orderIndex: number;
+  isFirst: boolean;
+  isLast: boolean;
+  onMoveColumn: (task: Task, columnId: number) => void;
+  onReorder: (task: Task, columnId: number, targetIndex: number) => void;
   onOpenDetail: (task: Task) => void;
 }
 
@@ -22,7 +29,18 @@ function dateLabel(task: Task): string {
   return task.due_date ?? task.start_date ?? 'Tanpa tanggal';
 }
 
-export function TaskCard({ task, disabled, onMove, onOpenDetail }: TaskCardProps) {
+export function TaskCard({
+  task,
+  columns,
+  disabled,
+  orderDisabled,
+  orderIndex,
+  isFirst,
+  isLast,
+  onMoveColumn,
+  onReorder,
+  onOpenDetail,
+}: TaskCardProps) {
   const badge = dueBadge(task);
   const checklistFull = task.checklist_total > 0 && task.checklist_done === task.checklist_total;
 
@@ -91,23 +109,47 @@ export function TaskCard({ task, disabled, onMove, onOpenDetail }: TaskCardProps
         </span>
       </button>
       <div className="task-actions card-footer">
-        <label className="move-wrap">
-          <span className="sr-only">Pindah status</span>
-          <select
-            className="move-select"
-            aria-label={`Pindah status untuk ${task.title}`}
-            value={task.status}
-            disabled={disabled}
-            onChange={(event) => onMove(task, event.target.value as TaskStatus)}
-          >
-            {STATUS_ORDER.map((status) => (
-              <option key={status} value={status}>
-                {STATUS_LABEL[status]}
-              </option>
-            ))}
-          </select>
-          <ChevronDownIcon size={12} />
-        </label>
+        <div className="card-footer-main">
+          <label className="move-wrap">
+            <span className="sr-only">Pindah kolom</span>
+            <select
+              className="move-select"
+              aria-label={`Pindah kolom untuk ${task.title}`}
+              value={task.column_id}
+              disabled={disabled}
+              onChange={(event) => onMoveColumn(task, Number(event.target.value))}
+            >
+              {columns.map((column) => (
+                <option key={column.id} value={column.id}>
+                  {column.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} />
+          </label>
+          <div className="card-order-buttons">
+            <button
+              type="button"
+              className="card-order-btn"
+              aria-label="Naikkan urutan kartu"
+              title="Naikkan urutan kartu"
+              disabled={orderDisabled || isFirst}
+              onClick={() => onReorder(task, task.column_id, orderIndex - 1)}
+            >
+              <ChevronUpIcon size={13} />
+            </button>
+            <button
+              type="button"
+              className="card-order-btn"
+              aria-label="Turunkan urutan kartu"
+              title="Turunkan urutan kartu"
+              disabled={orderDisabled || isLast}
+              onClick={() => onReorder(task, task.column_id, orderIndex + 1)}
+            >
+              <ChevronDownIcon size={13} />
+            </button>
+          </div>
+        </div>
         <button
           type="button"
           className="card-detail-link"

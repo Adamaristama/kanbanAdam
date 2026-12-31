@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Label, Task, TaskCounts, Workspace } from '../lib/types';
+import type { Column, Label, Task, TaskCounts, Workspace } from '../lib/types';
 
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -24,11 +24,32 @@ export function requestBody(init?: RequestInit): Record<string, unknown> {
   return JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
 }
 
+export function column(overrides: Partial<Column> & Pick<Column, 'id' | 'name'>): Column {
+  return {
+    workspace_id: 1,
+    position: 10,
+    is_done: false,
+    task_count: 0,
+    archived_count: 0,
+    ...overrides,
+  };
+}
+
+export function defaultColumns(workspaceId = 1): Column[] {
+  return [
+    column({ id: 1, workspace_id: workspaceId, name: 'Belum', position: 10 }),
+    column({ id: 2, workspace_id: workspaceId, name: 'Berjalan', position: 20 }),
+    column({ id: 3, workspace_id: workspaceId, name: 'Selesai', position: 30, is_done: true }),
+  ];
+}
+
 export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
     workspace_id: 1,
     description: '',
-    status: 'belum',
+    column_id: 1,
+    column_name: 'Belum',
+    column_is_done: false,
     priority: 'sedang',
     start_date: null,
     due_date: null,

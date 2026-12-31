@@ -3,6 +3,9 @@ import type {
   AuthResponse,
   ChecklistItem,
   Activity,
+  Column,
+  ColumnInput,
+  ColumnPatch,
   Label,
   LabelInput,
   Task,
@@ -15,7 +18,7 @@ import type {
   WorkspaceResponse,
 } from './types';
 
-type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'labels' | 'generic';
+type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'columns' | 'labels' | 'generic';
 
 export class ApiError extends Error {
   status: number;
@@ -46,6 +49,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
   if (status === 404) {
     if (context === 'tasks') return 'Tugas tidak ditemukan.';
     if (context === 'workspaces') return 'Workspace tidak ditemukan.';
+    if (context === 'columns') return 'Kolom tidak ditemukan.';
     if (context === 'labels') return 'Label tidak ditemukan.';
     return 'Data tidak ditemukan.';
   }
@@ -53,6 +57,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'login') return 'Data login tidak valid.';
     if (context === 'tasks') return 'Data tugas tidak valid.';
     if (context === 'workspaces') return 'Data workspace tidak valid.';
+    if (context === 'columns') return 'Data kolom tidak valid.';
     if (context === 'labels') return 'Data label tidak valid.';
     return 'Permintaan tidak valid.';
   }
@@ -140,6 +145,54 @@ export function updateWorkspace(id: number, input: WorkspaceInput): Promise<Work
 
 export function deleteWorkspace(id: number): Promise<void> {
   return request<void>(`/api/workspaces/${id}`, { method: 'DELETE' }, { context: 'workspaces' });
+}
+
+export async function listColumns(workspaceId: number): Promise<Column[]> {
+  const data = await request<{ items: Column[] }>(
+    `/api/workspaces/${workspaceId}/columns`,
+    {},
+    { context: 'columns' }
+  );
+  return data.items;
+}
+
+export function createColumn(workspaceId: number, input: ColumnInput): Promise<{ item: Column }> {
+  return request<{ item: Column }>(
+    `/api/workspaces/${workspaceId}/columns`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'columns' }
+  );
+}
+
+export function updateColumn(id: number, patch: ColumnPatch): Promise<{ item: Column }> {
+  return request<{ item: Column }>(
+    `/api/columns/${id}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+    { context: 'columns' }
+  );
+}
+
+export function deleteColumn(id: number): Promise<void> {
+  return request<void>(`/api/columns/${id}`, { method: 'DELETE' }, { context: 'columns' });
+}
+
+export function reorderColumns(workspaceId: number, columnIds: number[]): Promise<{ items: Column[] }> {
+  return request<{ items: Column[] }>(
+    `/api/workspaces/${workspaceId}/columns/reorder`,
+    { method: 'POST', body: JSON.stringify({ column_ids: columnIds }) },
+    { context: 'columns' }
+  );
+}
+
+export function moveTask(
+  id: number,
+  input: { column_id: number; target_index?: number }
+): Promise<{ item: Task }> {
+  return request<{ item: Task }>(
+    `/api/tasks/${id}/move`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'tasks' }
+  );
 }
 
 export async function listLabels(workspaceId: number): Promise<Label[]> {

@@ -1,6 +1,6 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import type { Workspace } from '../lib/types';
-import { ArchiveIcon, EditIcon, FolderIcon, TagIcon, TrashIcon } from './Icons';
+import { ArchiveIcon, BoardIcon, EditIcon, FolderIcon, TagIcon, TrashIcon } from './Icons';
 
 interface WorkspacePanelProps {
   variant: 'desktop' | 'sheet';
@@ -15,6 +15,7 @@ interface WorkspacePanelProps {
   onDelete: (workspace: Workspace) => void;
   onOpenArchive?: () => void;
   onOpenLabels?: () => void;
+  onOpenColumns?: () => void;
 }
 
 type FormState = { mode: 'add' } | { mode: 'rename'; workspace: Workspace } | null;
@@ -48,6 +49,7 @@ export function WorkspacePanel({
   onDelete,
   onOpenArchive,
   onOpenLabels,
+  onOpenColumns,
 }: WorkspacePanelProps) {
   const [form, setForm] = useState<FormState>(null);
   const [name, setName] = useState('');
@@ -221,6 +223,15 @@ export function WorkspacePanel({
         </button>
       )}
       <div className="sheet-shortcuts">
+        <button
+          type="button"
+          className="sheet-shortcut-btn"
+          onClick={onOpenColumns}
+          disabled={!onOpenColumns || activeId === null}
+        >
+          <BoardIcon size={16} />
+          <span>Kelola Kolom</span>
+        </button>
         <button
           type="button"
           className="sheet-shortcut-btn"

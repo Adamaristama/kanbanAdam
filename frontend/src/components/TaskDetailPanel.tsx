@@ -20,13 +20,11 @@ import { dueBadge, formatDateTimeWIB } from '../lib/date';
 import {
   PRIORITY_LABEL,
   PRIORITY_ORDER,
-  STATUS_LABEL,
-  STATUS_ORDER,
   type Attachment,
+  type Column,
   type Label,
   type Task,
   type TaskPriority,
-  type TaskStatus,
 } from '../lib/types';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { ArchiveIcon, CloseIcon, LinkIcon, RestoreIcon, TrashIcon } from './Icons';
@@ -34,6 +32,7 @@ import { ArchiveIcon, CloseIcon, LinkIcon, RestoreIcon, TrashIcon } from './Icon
 interface TaskDetailPanelProps {
   taskId: number | null;
   workspaceName: string;
+  columns: Column[];
   labels: Label[];
   offline: boolean;
   onClose: () => void;
@@ -69,6 +68,7 @@ export function validateAttachmentUrl(raw: string): string | null {
 export function TaskDetailPanel({
   taskId,
   workspaceName,
+  columns,
   labels,
   offline,
   onClose,
@@ -126,6 +126,7 @@ export function TaskDetailPanel({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['task', taskId] }),
       queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['columns'] }),
       queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
     ]);
   }
@@ -301,7 +302,11 @@ export function TaskDetailPanel({
   const totalCount = checklist.length;
   const progressPercent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
   const badge = item
-    ? dueBadge({ due_date: dueDate || null, status: item.status, archived_at: item.archived_at })
+    ? dueBadge({
+        due_date: dueDate || null,
+        column_is_done: item.column_is_done,
+        archived_at: item.archived_at,
+      })
     : null;
   const titleDirty = item ? title.trim() !== item.title.trim() : false;
 
@@ -310,7 +315,7 @@ export function TaskDetailPanel({
       <div className="detail-head-main">
         <Dialog.Title className="detail-breadcrumb detail-crumb">
           {workspaceName}
-          {item ? ` · ${STATUS_LABEL[item.status]}${item.archived_at ? ' · Diarsipkan' : ''}` : ''}
+          {item ? ` · ${item.column_name}${item.archived_at ? ' · Diarsipkan' : ''}` : ''}
         </Dialog.Title>
         <Dialog.Description className="sr-only">
           Panel detail kartu tugas dengan deskripsi, checklist, lampiran, komentar, metadata, label, dan aksi arsip.
@@ -734,19 +739,19 @@ export function TaskDetailPanel({
 
       <aside className="detail-sidebar" aria-label="Metadata dan label">
         <div className="field">
-          <label htmlFor="detail-status">Status</label>
+          <label htmlFor="detail-column">Kolom</label>
           <select
-            id="detail-status"
+            id="detail-column"
             className="select"
-            value={item.status}
+            value={item.column_id}
             disabled={offline || pending !== null}
             onChange={(event) =>
-              void patchMeta({ status: event.target.value as TaskStatus }, 'status')
+              void patchMeta({ column_id: Number(event.target.value) }, 'column_id')
             }
           >
-            {STATUS_ORDER.map((value) => (
-              <option key={value} value={value}>
-                {STATUS_LABEL[value]}
+            {columns.map((column) => (
+              <option key={column.id} value={column.id}>
+                {column.name}
               </option>
             ))}
           </select>

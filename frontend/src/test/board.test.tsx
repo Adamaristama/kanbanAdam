@@ -4,14 +4,14 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import type { Task, TaskDetail } from '../lib/types';
-import { countsOf, jsonResponse, mockFetch, noContentResponse, requestBody, setPath, task } from './helpers';
+import { countsOf, defaultColumns, jsonResponse, mockFetch, noContentResponse, requestBody, setPath, task } from './helpers';
 
 function seedTasks(): Task[] {
   return [
-    task({ id: 1, title: 'Susun rencana', description: 'Rapat mingguan', status: 'belum', priority: 'tinggi', due_date: '2026-12-31', position: 1 }),
-    task({ id: 2, title: 'Cek migrasi', status: 'belum', priority: 'rendah', due_date: null, position: 2 }),
-    task({ id: 3, title: 'Tinjau desain', status: 'berjalan', priority: 'sedang', due_date: '2027-01-05', position: 1 }),
-    task({ id: 4, title: 'Kirim laporan', status: 'selesai', priority: 'tinggi', due_date: '2027-01-02', position: 1 }),
+    task({ id: 1, title: 'Susun rencana', description: 'Rapat mingguan', column_id: 1, column_name: 'Belum', column_is_done: false, priority: 'tinggi', due_date: '2026-12-31', position: 1 }),
+    task({ id: 2, title: 'Cek migrasi', column_id: 1, column_name: 'Belum', column_is_done: false, priority: 'rendah', due_date: null, position: 2 }),
+    task({ id: 3, title: 'Tinjau desain', column_id: 2, column_name: 'Berjalan', column_is_done: false, priority: 'sedang', due_date: '2027-01-05', position: 1 }),
+    task({ id: 4, title: 'Kirim laporan', column_id: 3, column_name: 'Selesai', column_is_done: true, priority: 'tinggi', due_date: '2027-01-02', position: 1 }),
   ];
 }
 
@@ -33,6 +33,8 @@ function authAndTasks(getTasks: () => Task[]) {
     if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
     if (url === '/api/workspaces') return workspacesResponse(getTasks());
     if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+    const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+    if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
     if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
       const tasks = getTasks();
       return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
@@ -64,9 +66,9 @@ describe('papan dan CRUD tugas', () => {
     expect(screen.getByRole('heading', { name: 'Belum' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Berjalan' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Selesai' })).toBeInTheDocument();
-    expect(screen.getByTestId('count-belum')).toHaveTextContent('2');
-    expect(screen.getByTestId('count-berjalan')).toHaveTextContent('1');
-    expect(screen.getByTestId('count-selesai')).toHaveTextContent('1');
+    expect(screen.getByTestId('count-1')).toHaveTextContent('2');
+    expect(screen.getByTestId('count-2')).toHaveTextContent('1');
+    expect(screen.getByTestId('count-3')).toHaveTextContent('1');
 
     expect(await screen.findByText('Susun rencana')).toBeInTheDocument();
     expect(screen.getByText('Tanpa tanggal')).toBeInTheDocument();
@@ -81,17 +83,22 @@ describe('papan dan CRUD tugas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+      if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
       if (url === '/api/tasks' && init?.method === 'POST') {
         const body = requestBody(init);
+        const columnId = Number(body.column_id);
         const created = task({
           id: 10,
           workspace_id: Number(body.workspace_id),
           title: String(body.title),
           description: String(body.description),
-          status: body.status as Task['status'],
+          column_id: columnId,
+          column_name: columnId === 2 ? 'Berjalan' : columnId === 3 ? 'Selesai' : 'Belum',
+          column_is_done: columnId === 3,
           priority: body.priority as Task['priority'],
           start_date: (body.start_date as string | null) ?? null,
           due_date: (body.due_date as string | null) ?? null,
@@ -110,7 +117,7 @@ describe('papan dan CRUD tugas', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Judul tugas'), 'Tugas baru');
     await user.type(screen.getByLabelText(/Deskripsi/), 'Detail singkat');
-    await user.selectOptions(screen.getByLabelText('Status'), 'berjalan');
+    await user.selectOptions(screen.getByLabelText('Kolom'), '2');
     await user.selectOptions(screen.getByLabelText('Prioritas'), 'tinggi');
     await user.type(screen.getByLabelText('Tanggal target'), '2027-01-10');
     await user.click(screen.getByRole('button', { name: 'Simpan Tugas' }));
@@ -124,7 +131,7 @@ describe('papan dan CRUD tugas', () => {
       workspace_id: 1,
       title: 'Tugas baru',
       description: 'Detail singkat',
-      status: 'berjalan',
+      column_id: 2,
       priority: 'tinggi',
       start_date: null,
       due_date: '2027-01-10',
@@ -178,6 +185,8 @@ describe('papan dan CRUD tugas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+      if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
@@ -193,6 +202,12 @@ describe('papan dan CRUD tugas', () => {
         const target = tasks.find((item) => item.id === id);
         if (!target) return jsonResponse({ error: 'not found' }, 404);
         Object.assign(target, body);
+        if (body.column_id !== undefined) {
+          const columnId = Number(body.column_id);
+          target.column_id = columnId;
+          target.column_name = columnId === 2 ? 'Berjalan' : columnId === 3 ? 'Selesai' : 'Belum';
+          target.column_is_done = columnId === 3;
+        }
         return jsonResponse({ item: target });
       }
       return jsonResponse({ error: 'not found' }, 404);
@@ -201,13 +216,13 @@ describe('papan dan CRUD tugas', () => {
     render(<App />);
     await screen.findByText('Susun rencana');
 
-    await user.selectOptions(screen.getByLabelText('Pindah status untuk Susun rencana'), 'selesai');
+    await user.selectOptions(screen.getByLabelText('Pindah kolom untuk Susun rencana'), '3');
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(
         ([url, init]) => String(url) === '/api/tasks/1' && init?.method === 'PATCH'
       );
       expect(call).toBeTruthy();
-      expect(requestBody(call?.[1])).toEqual({ status: 'selesai' });
+      expect(requestBody(call?.[1])).toEqual({ column_id: 3 });
     });
 
     await waitFor(() => {
@@ -238,6 +253,8 @@ describe('papan dan CRUD tugas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+      if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
       }
@@ -280,6 +297,8 @@ describe('papan dan CRUD tugas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+      if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
         return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
@@ -319,6 +338,8 @@ describe('papan dan CRUD tugas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return workspacesResponse(tasks);
       if (url.startsWith('/api/workspaces/') && url.endsWith('/labels')) return jsonResponse({ items: [] });
+      const columnsMatch = url.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+      if (columnsMatch && (!init?.method || init.method === 'GET')) return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
       if (url.startsWith('/api/tasks?') && (!init?.method || init.method === 'GET')) {
         getCount += 1;
         return jsonResponse({ items: tasks, counts: countsOf(tasks), archived_count: 0 });
@@ -333,7 +354,7 @@ describe('papan dan CRUD tugas', () => {
     await screen.findByText('Susun rencana');
     const before = getCount;
 
-    await user.selectOptions(screen.getByLabelText('Pindah status untuk Susun rencana'), 'berjalan');
+    await user.selectOptions(screen.getByLabelText('Pindah kolom untuk Susun rencana'), '2');
     expect(await screen.findByText('Tugas sudah tidak ada. Daftar telah disegarkan.')).toBeInTheDocument();
     await waitFor(() => expect(getCount).toBeGreaterThan(before));
   });

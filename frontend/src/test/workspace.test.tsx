@@ -6,6 +6,7 @@ import { queryClient } from '../lib/queryClient';
 import type { Task, Workspace } from '../lib/types';
 import {
   countsOf,
+  defaultColumns,
   jsonResponse,
   mockFetch,
   noContentResponse,
@@ -16,14 +17,14 @@ import {
 } from './helpers';
 
 const pribadiTasks: Task[] = [
-  task({ id: 1, workspace_id: 1, title: 'Susun jadwal', description: 'Jadwal mingguan', priority: 'tinggi', status: 'belum' }),
-  task({ id: 2, workspace_id: 1, title: 'Bayar tagihan', description: 'Listrik rumah', priority: 'tinggi', status: 'berjalan' }),
-  task({ id: 3, workspace_id: 1, title: 'Arsipkan kuitansi', description: 'Berkas bulan lalu', priority: 'tinggi', status: 'selesai' }),
-  task({ id: 4, workspace_id: 1, title: 'Rapikan catatan', description: 'Catatan rapat', priority: 'sedang', status: 'belum' }),
-  task({ id: 5, workspace_id: 1, title: 'Perbarui cadangan', description: 'Dokumen lokal', priority: 'sedang', status: 'berjalan' }),
-  task({ id: 6, workspace_id: 1, title: 'Rencanakan olahraga', description: 'Tiga sesi ringan', priority: 'sedang', status: 'selesai' }),
-  task({ id: 7, workspace_id: 1, title: 'Cek belanja', description: 'Stok dapur', priority: 'rendah', status: 'belum' }),
-  task({ id: 8, workspace_id: 1, title: 'Bereskan meja', description: 'Area kerja', priority: 'rendah', status: 'berjalan' }),
+  task({ id: 1, workspace_id: 1, title: 'Susun jadwal', description: 'Jadwal mingguan', priority: 'tinggi', column_id: 1, column_name: 'Belum', column_is_done: false }),
+  task({ id: 2, workspace_id: 1, title: 'Bayar tagihan', description: 'Listrik rumah', priority: 'tinggi', column_id: 2, column_name: 'Berjalan', column_is_done: false }),
+  task({ id: 3, workspace_id: 1, title: 'Arsipkan kuitansi', description: 'Berkas bulan lalu', priority: 'tinggi', column_id: 3, column_name: 'Selesai', column_is_done: true }),
+  task({ id: 4, workspace_id: 1, title: 'Rapikan catatan', description: 'Catatan rapat', priority: 'sedang', column_id: 1, column_name: 'Belum', column_is_done: false }),
+  task({ id: 5, workspace_id: 1, title: 'Perbarui cadangan', description: 'Dokumen lokal', priority: 'sedang', column_id: 2, column_name: 'Berjalan', column_is_done: false }),
+  task({ id: 6, workspace_id: 1, title: 'Rencanakan olahraga', description: 'Tiga sesi ringan', priority: 'sedang', column_id: 3, column_name: 'Selesai', column_is_done: true }),
+  task({ id: 7, workspace_id: 1, title: 'Cek belanja', description: 'Stok dapur', priority: 'rendah', column_id: 1, column_name: 'Belum', column_is_done: false }),
+  task({ id: 8, workspace_id: 1, title: 'Bereskan meja', description: 'Area kerja', priority: 'rendah', column_id: 2, column_name: 'Berjalan', column_is_done: false }),
 ];
 
 function defaultWorkspaces(tasks: Task[]): Workspace[] {
@@ -65,6 +66,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
     const fetchMock = mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: defaultWorkspaces(tasks) });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -107,6 +109,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
     const fetchMock = mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: defaultWorkspaces(tasks) });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -161,6 +164,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
     const fetchMock = mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: defaultWorkspaces(pribadiTasks) });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return tasksHandler(pribadiTasks, url);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -225,6 +229,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
         workspaces = workspaces.filter((item) => item.id !== id);
         return noContentResponse();
       }
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -288,6 +293,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
       if (url === '/api/workspaces/2' && init?.method === 'DELETE') {
         return jsonResponse({ error: 'conflict' }, 409);
       }
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -322,6 +328,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
             : [workspace({ id: 1, name: 'Pribadi', task_count: tasks.length })];
         return jsonResponse({ items });
       }
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) {
         const parsed = new URL(url, 'http://localhost');
         if (Number(parsed.searchParams.get('workspace_id')) === 2) {
@@ -348,6 +355,7 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
       if (url === '/api/workspaces') {
         return jsonResponse({ items: [workspace({ id: 1, name: 'Pribadi', task_count: 0 })] });
       }
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) {
         return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       }
@@ -387,14 +395,17 @@ describe('workspace, filter tunggal, dan mobile nav', () => {
             workspace_id: Number(body.workspace_id),
             title: String(body.title),
             description: String(body.description),
-            status: body.status as Task['status'],
+            column_id: Number(body.column_id),
+            column_name: 'Belum',
+            column_is_done: false,
             priority: body.priority as Task['priority'],
             due_date: (body.due_date as string | null) ?? null,
           });
           tasks.push(created);
           return jsonResponse({ item: created }, 201);
         }
-        if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
+        if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
+      if (url.startsWith('/api/tasks?')) return tasksHandler(tasks, url);
         return jsonResponse({ error: 'not found' }, 404);
       });
 

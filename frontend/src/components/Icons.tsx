@@ -119,6 +119,14 @@ export function ChevronDownIcon({ size = 12 }: IconProps) {
   );
 }
 
+export function ChevronUpIcon({ size = 12 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="m7 14 5-5 5 5" />
+    </svg>
+  );
+}
+
 export function EditIcon({ size = 13 }: IconProps) {
   return (
     <svg width={size} height={size} {...base}>

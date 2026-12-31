@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import type { Task } from '../lib/types';
-import { countsOf, jsonResponse, mockFetch, setPath, task } from './helpers';
+import { countsOf, defaultColumns, jsonResponse, mockFetch, setPath, task } from './helpers';
 
 const allTasks: Task[] = [
-  task({ id: 1, title: 'Rapat tim', description: 'Agenda mingguan', status: 'belum', priority: 'tinggi' }),
-  task({ id: 2, title: 'Belanja bahan', description: 'Daftar kebutuhan', status: 'berjalan', priority: 'rendah' }),
+  task({ id: 1, title: 'Rapat tim', description: 'Agenda mingguan', column_id: 1, column_name: 'Belum', column_is_done: false, priority: 'tinggi' }),
+  task({ id: 2, title: 'Belanja bahan', description: 'Daftar kebutuhan', column_id: 2, column_name: 'Berjalan', column_is_done: false, priority: 'rendah' }),
 ];
 
 function taskCalls(fetchMock: ReturnType<typeof mockFetch>): string[] {
@@ -29,6 +29,9 @@ describe('pencarian dan filter prioritas', () => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') {
         return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: allTasks.length }] });
+      }
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) {
+        return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       }
       if (url.startsWith('/api/tasks?')) {
         const parsed = new URL(url, 'http://localhost');

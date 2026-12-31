@@ -8,9 +8,11 @@ import {
   createWorkspace,
   deleteTask,
   deleteWorkspace,
+  listColumns,
   listLabels,
   listTasks,
   listWorkspaces,
+  moveTask,
   restoreTask,
   updateTask,
   updateWorkspace,
@@ -18,14 +20,11 @@ import {
 import {
   FILTER_ORDER,
   PRIORITY_LABEL,
-  STATUS_LABEL,
-  STATUS_ORDER,
   type Task,
   type TaskCounts,
   type TaskInput,
   type TaskPatch,
   type TaskPriority,
-  type TaskStatus,
   type Workspace,
 } from '../lib/types';
 import { useOnline } from '../hooks/useOnline';
@@ -33,6 +32,7 @@ import { TaskCard } from './TaskCard';
 import { TaskFormDialog } from './TaskFormDialog';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { LabelManagerDialog } from './LabelManagerDialog';
+import { ColumnManagerDialog } from './ColumnManagerDialog';
 import { ArchiveView } from './ArchiveView';
 import { DeleteConfirmDialog } from './DeleteConfirmDialog';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -54,7 +54,7 @@ import {
   TrashIcon,
 } from './Icons';
 
-type CreateDialogState = { status: TaskStatus } | null;
+type CreateDialogState = { columnId: number } | null;
 type ViewMode = 'board' | 'archive';
 
 const EMPTY_COUNTS: TaskCounts = { semua: 0, tinggi: 0, sedang: 0, rendah: 0 };
@@ -92,6 +92,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const [dialogState, setDialogState] = useState<CreateDialogState>(null);
   const [detailTaskId, setDetailTaskId] = useState<number | null>(null);
   const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const [columnManagerOpen, setColumnManagerOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [workspaceParam, setWorkspaceParam] = useState<string | null>(
@@ -118,6 +119,13 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return workspaces[0];
   }, [workspaces, workspaceParam]);
   const activeWorkspaceId = activeWorkspace?.id ?? null;
+
+  const columnsQuery = useQuery({
+    queryKey: ['columns', activeWorkspaceId],
+    queryFn: () => listColumns(activeWorkspaceId ?? 0),
+    enabled: activeWorkspaceId !== null,
+  });
+  const columns = columnsQuery.data ?? [];
 
   useEffect(() => {
     if (!activeWorkspace) return;
@@ -177,6 +185,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -188,6 +197,27 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: ['task'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]);
+    },
+  });
+
+  const orderMutation = useMutation({
+    mutationFn: ({
+      id,
+      columnId,
+      targetIndex,
+    }: {
+      id: number;
+      columnId: number;
+      targetIndex: number;
+    }) => moveTask(id, { column_id: columnId, target_index: targetIndex }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['task'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -199,6 +229,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: ['task'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -210,6 +241,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: ['task'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
       ]);
     },
@@ -238,25 +270,32 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const serverCounts = tasksData?.counts ?? EMPTY_COUNTS;
   const archivedCount = activeWorkspace?.archived_count ?? tasksData?.archived_count ?? 0;
 
-  const grouped = useMemo(() => {
-    const result: Record<TaskStatus, Task[]> = { belum: [], berjalan: [], selesai: [] };
+  const columnTasks = useMemo(() => {
+    const result = new Map<number, Task[]>();
+    for (const column of columns) result.set(column.id, []);
     for (const task of items) {
-      if (task.status in result) {
-        result[task.status].push(task);
+      const bucket = result.get(task.column_id);
+      if (bucket) {
+        bucket.push(task);
       } else {
-        console.warn('Tugas dengan status tidak dikenal diabaikan.');
+        console.warn('Tugas dengan kolom tidak dikenal diabaikan.');
       }
     }
     return result;
-  }, [items]);
+  }, [columns, items]);
 
   const isFiltered = trimmedQ !== '' || priority !== '' || labelId !== null;
-  const mutationBusy = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
+  const mutationBusy =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    orderMutation.isPending ||
+    deleteMutation.isPending;
   const workspaceBusy =
     createWorkspaceMutation.isPending || updateWorkspaceMutation.isPending || deleteWorkspaceMutation.isPending;
   const controlsDisabled = !online || mutationBusy;
   const anySheetOpen =
-    workspaceSheetOpen || filterSheetOpen || labelManagerOpen || detailTaskId !== null;
+    workspaceSheetOpen || filterSheetOpen || labelManagerOpen || columnManagerOpen || detailTaskId !== null;
+  const firstColumnId = columns[0]?.id ?? null;
   const totalTasks = activeWorkspace?.task_count ?? 0;
   const activeLabel = labelId !== null ? labels.find((label) => label.id === labelId) ?? null : null;
 
@@ -298,10 +337,17 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     setLabelManagerOpen(true);
   }
 
+  function openColumns() {
+    setWorkspaceSheetOpen(false);
+    setFilterSheetOpen(false);
+    setColumnManagerOpen(true);
+  }
+
   async function refreshAfter404() {
     setActionMessage('Tugas sudah tidak ada. Daftar telah disegarkan.');
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['columns'] }),
       queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
     ]);
   }
@@ -373,16 +419,29 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     }
   }
 
-  async function handleMove(task: Task, status: TaskStatus) {
-    if (status === task.status) return;
+  async function handleMove(task: Task, columnId: number) {
+    if (columnId === task.column_id) return;
     setActionMessage(null);
     try {
-      await updateMutation.mutateAsync({ id: task.id, patch: { status } });
+      await updateMutation.mutateAsync({ id: task.id, patch: { column_id: columnId } });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         await refreshAfter404();
       } else {
-        setActionMessage(err instanceof ApiError ? err.message : 'Gagal memindahkan status tugas.');
+        setActionMessage(err instanceof ApiError ? err.message : 'Gagal memindahkan kolom tugas.');
+      }
+    }
+  }
+
+  async function handleReorder(task: Task, columnId: number, targetIndex: number) {
+    setActionMessage(null);
+    try {
+      await orderMutation.mutateAsync({ id: task.id, columnId, targetIndex });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        await refreshAfter404();
+      } else {
+        setActionMessage(err instanceof ApiError ? err.message : 'Gagal mengubah urutan kartu.');
       }
     }
   }
@@ -424,6 +483,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     setActionMessage('Tugas sudah tidak ada. Daftar telah disegarkan.');
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['columns'] }),
       queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
     ]);
   }
@@ -506,6 +566,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     },
     onOpenArchive: openArchive,
     onOpenLabels: openLabels,
+    onOpenColumns: openColumns,
   };
 
   return (
@@ -526,8 +587,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <button
           type="button"
           className="btn-primary"
-          onClick={() => setDialogState({ status: 'belum' })}
-          disabled={!online}
+          onClick={() => {
+            if (firstColumnId !== null) setDialogState({ columnId: firstColumnId });
+          }}
+          disabled={!online || firstColumnId === null}
         >
           <PlusIcon size={16} />
           <span>Tambah Tugas</span>
@@ -572,6 +635,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             </div>
             <div className="topbar-actions">
               <span className="page-meta tabular-nums">{totalTasks} tugas</span>
+              <button
+                type="button"
+                className="btn-secondary btn-compact"
+                onClick={openColumns}
+                disabled={!online || activeWorkspaceId === null}
+              >
+                <BoardIcon size={14} />
+                <span>Kelola Kolom</span>
+              </button>
               <button type="button" className="btn-secondary btn-compact" onClick={openLabels} disabled={!online}>
                 <TagIcon size={14} />
                 <span>Kelola Label</span>
@@ -749,10 +821,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               onRestore={(task) => void handleRestore(task)}
               onDelete={(task) => setDeleteTarget(task)}
             />
-          ) : tasksQuery.isPending && !workspacesQuery.isError ? (
+          ) : (tasksQuery.isPending || columnsQuery.isPending) && !workspacesQuery.isError ? (
             <div className="board" aria-busy="true" data-testid="board-loading">
-              {STATUS_ORDER.map((status) => (
-                <section className="column" key={status} data-status={status} aria-label={`Memuat kolom ${STATUS_LABEL[status]}`}>
+              {[0, 1, 2].map((slot) => (
+                <section className="column" key={slot} aria-label="Memuat kolom">
                   <div className="skeleton-head" />
                   <div className="skeleton-card" />
                   <div className="skeleton-card" />
@@ -772,7 +844,21 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                 </div>
               )}
 
-              {tasksQuery.data && isFiltered && items.length === 0 ? (
+              {columnsQuery.isError && (
+                <div className="banner banner-danger" role="alert">
+                  <AlertTriangle size={16} strokeWidth={1.9} aria-hidden="true" />
+                  <p>
+                    {columnsQuery.error instanceof ApiError
+                      ? columnsQuery.error.message
+                      : 'Gagal memuat daftar kolom. Coba lagi.'}
+                  </p>
+                  <button type="button" className="btn-secondary" onClick={() => columnsQuery.refetch()}>
+                    Coba Lagi
+                  </button>
+                </div>
+              )}
+
+              {tasksQuery.data && columnsQuery.isSuccess && isFiltered && items.length === 0 ? (
                 <div className="board-empty">
                   <div className="board-empty-icon" aria-hidden="true">
                     <SearchEmptyIcon size={22} />
@@ -783,58 +869,89 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                     Reset pencarian &amp; filter
                   </button>
                 </div>
-              ) : tasksQuery.data ? (
+              ) : tasksQuery.data && columnsQuery.isSuccess ? (
                 <section className="board" aria-label="Papan Kanban">
-                  {STATUS_ORDER.map((status) => (
-                    <section
-                      className="column"
-                      key={status}
-                      data-status={status}
-                      aria-labelledby={`column-title-${status}`}
-                    >
-                      <header className="column-head">
-                        <div className="column-title-wrap">
-                          <span className="status-dot" aria-hidden="true" />
-                          <h2 className="column-title" id={`column-title-${status}`}>
-                            {STATUS_LABEL[status]}
-                          </h2>
-                          <span className="count-badge" data-testid={`count-${status}`}>
-                            {grouped[status].length}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Tambah tugas di kolom ${STATUS_LABEL[status]}`}
-                          disabled={!online}
-                          onClick={() => setDialogState({ status })}
-                        >
-                          <PlusIcon size={15} />
-                        </button>
-                      </header>
+                  {columns.map((column) => {
+                    const list = columnTasks.get(column.id) ?? [];
+                    return (
+                      <section
+                        className="column"
+                        key={column.id}
+                        data-column-id={column.id}
+                        data-done={column.is_done ? 'true' : 'false'}
+                        aria-labelledby={`column-title-${column.id}`}
+                      >
+                        <header className="column-head">
+                          <div className="column-title-group">
+                            <span className="column-dot" aria-hidden="true" />
+                            <h2 className="column-name" id={`column-title-${column.id}`}>
+                              {column.name}
+                            </h2>
+                            {column.is_done && (
+                              <span className="column-done-pill">
+                                <CheckIcon size={11} />
+                                Selesai
+                              </span>
+                            )}
+                            <span className="column-count" data-testid={`count-${column.id}`}>
+                              {list.length}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`Tambah tugas di kolom ${column.name}`}
+                            disabled={controlsDisabled}
+                            onClick={() => setDialogState({ columnId: column.id })}
+                          >
+                            <PlusIcon size={15} />
+                          </button>
+                        </header>
 
-                      {grouped[status].length === 0 ? (
-                        <div className="column-empty">
-                          <strong>Belum ada tugas</strong>
-                          {totalTasks === 0
-                            ? 'Tambah tugas lewat tombol +'
-                            : 'Tidak ada tugas yang cocok di kolom ini.'}
-                        </div>
-                      ) : (
-                        <div className="cards">
-                          {grouped[status].map((task) => (
-                            <TaskCard
-                              key={task.id}
-                              task={task}
-                              disabled={controlsDisabled}
-                              onMove={handleMove}
-                              onOpenDetail={(item) => setDetailTaskId(item.id)}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  ))}
+                        {list.length === 0 ? (
+                          <div className="column-empty">
+                            <strong>Belum ada tugas</strong>
+                            {totalTasks === 0
+                              ? 'Tambah tugas lewat tombol +'
+                              : 'Tidak ada tugas yang cocok di kolom ini.'}
+                          </div>
+                        ) : (
+                          <div className="cards">
+                            {list.map((task, index) => (
+                              <TaskCard
+                                key={task.id}
+                                task={task}
+                                columns={columns}
+                                disabled={controlsDisabled}
+                                orderDisabled={
+                                  controlsDisabled ||
+                                  isFiltered ||
+                                  tasksQuery.isPlaceholderData ||
+                                  tasksQuery.isFetching
+                                }
+                                orderIndex={index}
+                                isFirst={index === 0}
+                                isLast={index === list.length - 1}
+                                onMoveColumn={handleMove}
+                                onReorder={handleReorder}
+                                onOpenDetail={(item) => setDetailTaskId(item.id)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="column-add-column-ghost"
+                    aria-label="+ Tambah Kolom"
+                    onClick={openColumns}
+                    disabled={!online}
+                  >
+                    <PlusIcon size={15} />
+                    <span>Tambah Kolom</span>
+                  </button>
                 </section>
               ) : null}
             </>
@@ -873,11 +990,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <button
           type="button"
           className="bottom-nav-item primary"
-          disabled={!online}
+          disabled={!online || firstColumnId === null}
           onClick={() => {
             setWorkspaceSheetOpen(false);
             setFilterSheetOpen(false);
-            setDialogState({ status: 'belum' });
+            if (firstColumnId !== null) setDialogState({ columnId: firstColumnId });
           }}
         >
           <PlusIcon size={20} />
@@ -908,11 +1025,12 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         </button>
       </nav>
 
-      {dialogState && (
+      {dialogState && firstColumnId !== null && (
         <TaskFormDialog
-          key={`create-${dialogState.status}`}
+          key={`create-${dialogState.columnId}`}
           open
-          defaultStatus={dialogState.status}
+          defaultColumnId={dialogState.columnId}
+          columns={columns}
           workspaceName={activeWorkspace?.name ?? ''}
           labels={labels}
           offline={!online}
@@ -925,6 +1043,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         key={detailTaskId ?? 'closed'}
         taskId={detailTaskId}
         workspaceName={activeWorkspace?.name ?? ''}
+        columns={columns}
         labels={labels}
         offline={!online}
         onClose={() => setDetailTaskId(null)}
@@ -946,6 +1065,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         onDeleted={(deletedId) => {
           if (labelId === deletedId) setLabelId(null);
         }}
+      />
+
+      <ColumnManagerDialog
+        open={columnManagerOpen}
+        workspaceId={activeWorkspaceId}
+        workspaceName={activeWorkspace?.name ?? ''}
+        columns={columns}
+        offline={!online}
+        onClose={() => setColumnManagerOpen(false)}
       />
 
       <DeleteConfirmDialog

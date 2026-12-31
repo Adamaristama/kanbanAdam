@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
-import { jsonResponse, mockFetch, noContentResponse, requestBody, setPath } from './helpers';
+import { defaultColumns, jsonResponse, mockFetch, noContentResponse, requestBody, setPath } from './helpers';
 
 describe('alur autentikasi', () => {
   beforeEach(() => {
@@ -19,6 +19,7 @@ describe('alur autentikasi', () => {
         return jsonResponse({ authenticated: true, username: 'demo' });
       }
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -87,6 +88,7 @@ describe('alur autentikasi', () => {
     mockFetch((url) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ error: 'unauthorized' }, 401);
       return jsonResponse({ error: 'not found' }, 404);
     });
@@ -103,6 +105,7 @@ describe('alur autentikasi', () => {
     const fetchMock = mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') return noContentResponse();
       return jsonResponse({ error: 'not found' }, 404);
@@ -129,6 +132,7 @@ describe('alur autentikasi', () => {
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') {
         return new Promise<Response>((resolve) => {
@@ -162,6 +166,7 @@ describe('alur autentikasi', () => {
     mockFetch((url, init) => {
       if (url === '/api/auth/me') return jsonResponse({ authenticated: true, username: 'demo' });
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       if (url === '/api/auth/logout' && init?.method === 'POST') return jsonResponse({ error: 'internal' }, 500);
       return jsonResponse({ error: 'not found' }, 404);
@@ -191,6 +196,7 @@ describe('alur autentikasi', () => {
         return jsonResponse({ authenticated: true, username: 'demo' });
       }
       if (url === '/api/workspaces') return jsonResponse({ items: [{ id: 1, name: 'Pribadi', task_count: 0 }] });
+      if (/^\/api\/workspaces\/\d+\/columns$/.test(url)) return jsonResponse({ items: defaultColumns(Number(url.split('/')[3])) });
       if (url.startsWith('/api/tasks?')) return jsonResponse({ items: [], counts: { semua: 0, tinggi: 0, sedang: 0, rendah: 0 } });
       return jsonResponse({ error: 'not found' }, 404);
     });

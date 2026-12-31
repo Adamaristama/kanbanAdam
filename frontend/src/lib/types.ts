@@ -1,4 +1,3 @@
-export type TaskStatus = 'belum' | 'berjalan' | 'selesai';
 export type TaskPriority = 'rendah' | 'sedang' | 'tinggi';
 
 export type LabelColorToken = 'blue' | 'teal' | 'green' | 'amber' | 'orange' | 'red' | 'purple' | 'slate';
@@ -22,12 +21,34 @@ export interface Workspace {
   archived_count: number;
 }
 
+export interface Column {
+  id: number;
+  workspace_id: number;
+  name: string;
+  position: number;
+  is_done: boolean;
+  task_count: number;
+  archived_count: number;
+}
+
+export interface ColumnInput {
+  name: string;
+  is_done: boolean;
+}
+
+export interface ColumnPatch {
+  name?: string;
+  is_done?: boolean;
+}
+
 export interface Task {
   id: number;
   workspace_id: number;
   title: string;
   description: string;
-  status: TaskStatus;
+  column_id: number;
+  column_name: string;
+  column_is_done: boolean;
   priority: TaskPriority;
   start_date: string | null;
   due_date: string | null;
@@ -74,7 +95,7 @@ export interface TaskDetail extends Task {
 export interface TaskInput {
   title: string;
   description: string;
-  status: TaskStatus;
+  column_id: number;
   priority: TaskPriority;
   start_date: string | null;
   due_date: string | null;
@@ -88,7 +109,7 @@ export interface TaskCreateInput extends TaskInput {
 export interface TaskPatch {
   title?: string;
   description?: string;
-  status?: TaskStatus;
+  column_id?: number;
   priority?: TaskPriority;
   start_date?: string | null;
   due_date?: string | null;
@@ -121,13 +142,6 @@ export interface AuthResponse {
   authenticated: boolean;
   username: string;
 }
-
-export const STATUS_ORDER: TaskStatus[] = ['belum', 'berjalan', 'selesai'];
-export const STATUS_LABEL: Record<TaskStatus, string> = {
-  belum: 'Belum',
-  berjalan: 'Berjalan',
-  selesai: 'Selesai',
-};
 
 export const PRIORITY_ORDER: TaskPriority[] = ['rendah', 'sedang', 'tinggi'];
 export const PRIORITY_LABEL: Record<TaskPriority, string> = {

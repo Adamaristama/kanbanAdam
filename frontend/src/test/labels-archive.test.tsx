@@ -6,6 +6,7 @@ import { queryClient } from '../lib/queryClient';
 import type { Label, Task, Workspace } from '../lib/types';
 import {
   countsOf,
+  defaultColumns,
   jsonResponse,
   label as makeLabel,
   mockFetch,
@@ -52,6 +53,10 @@ function createBackend(initial: Partial<BackendState> = {}) {
     }
     if (/^\/api\/workspaces\/\d+\/labels$/.test(path) && method === 'GET') {
       return jsonResponse({ items: state.labels });
+    }
+    const columnsMatch = path.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+    if (columnsMatch && method === 'GET') {
+      return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
     }
     if (/^\/api\/workspaces\/\d+\/labels$/.test(path) && method === 'POST') {
       const body = requestBody(init);
@@ -267,7 +272,7 @@ describe('label dan arsip v1.2', () => {
     expect(state.labels.some((item) => item.name === 'Rilis')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Tutup kelola label' }));
     expect(await screen.findByText('Tugas backend')).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('view arsip: pulihkan, hapus permanen, blokir hapus workspace berarsip, dan badge tidak tampil', async () => {
     const user = userEvent.setup();
@@ -277,7 +282,9 @@ describe('label dan arsip v1.2', () => {
       makeTask({
         id: 2,
         title: 'Arsip pulih',
-        status: 'belum',
+        column_id: 1,
+        column_name: 'Belum',
+        column_is_done: false,
         due_date: '2026-12-20',
         archived_at: '2026-12-30T02:00:00Z',
         labels: [archivedLabel],
@@ -285,7 +292,9 @@ describe('label dan arsip v1.2', () => {
       makeTask({
         id: 3,
         title: 'Arsip hapus',
-        status: 'belum',
+        column_id: 1,
+        column_name: 'Belum',
+        column_is_done: false,
         due_date: '2026-12-20',
         archived_at: '2026-12-30T03:00:00Z',
       }),

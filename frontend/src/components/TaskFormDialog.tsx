@@ -5,18 +5,17 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import {
   PRIORITY_LABEL,
   PRIORITY_ORDER,
-  STATUS_LABEL,
-  STATUS_ORDER,
+  type Column,
   type Label,
   type TaskInput,
   type TaskPriority,
-  type TaskStatus,
 } from '../lib/types';
 import { CheckIcon, CloseIcon, PlusIcon } from './Icons';
 
 interface TaskFormDialogProps {
   open: boolean;
-  defaultStatus: TaskStatus;
+  defaultColumnId: number;
+  columns: Column[];
   workspaceName?: string;
   labels?: Label[];
   offline: boolean;
@@ -26,7 +25,8 @@ interface TaskFormDialogProps {
 
 export function TaskFormDialog({
   open,
-  defaultStatus,
+  defaultColumnId,
+  columns,
   workspaceName,
   labels = [],
   offline,
@@ -35,7 +35,7 @@ export function TaskFormDialog({
 }: TaskFormDialogProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<TaskStatus>(defaultStatus);
+  const [columnId, setColumnId] = useState(defaultColumnId);
   const [priority, setPriority] = useState<TaskPriority>('sedang');
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -79,7 +79,7 @@ export function TaskFormDialog({
       await onSubmit({
         title: trimmed,
         description,
-        status,
+        column_id: columnId,
         priority,
         start_date: startDate ? startDate : null,
         due_date: dueDate ? dueDate : null,
@@ -92,18 +92,18 @@ export function TaskFormDialog({
     }
   }
 
-  const statusSelect = (
+  const columnSelect = (
     <select
       className="select"
-      id={isMobile ? 'sheet-task-status' : 'task-status'}
-      name="status"
-      value={status}
-      onChange={(event) => setStatus(event.target.value as TaskStatus)}
+      id={isMobile ? 'sheet-task-column' : 'task-column'}
+      name="column_id"
+      value={columnId}
+      onChange={(event) => setColumnId(Number(event.target.value))}
       disabled={submitting}
     >
-      {STATUS_ORDER.map((value) => (
-        <option key={value} value={value}>
-          {STATUS_LABEL[value]}
+      {columns.map((column) => (
+        <option key={column.id} value={column.id}>
+          {column.name}
         </option>
       ))}
     </select>
@@ -203,7 +203,7 @@ export function TaskFormDialog({
               </button>
             </header>
             <Dialog.Description className="sr-only">
-              Formulir tambah tugas dengan judul, deskripsi, status, prioritas, tanggal mulai, tanggal target, dan label.
+              Formulir tambah tugas dengan judul, deskripsi, kolom, prioritas, tanggal mulai, tanggal target, dan label.
             </Dialog.Description>
             <form id="sheet-task-form" onSubmit={handleSubmit} noValidate>
               <div className="sheet-body">
@@ -239,8 +239,8 @@ export function TaskFormDialog({
                 />
                 <div className="sheet-props">
                   <div className="sheet-prop">
-                    <label htmlFor="sheet-task-status">Status</label>
-                    {statusSelect}
+                    <label htmlFor="sheet-task-column">Kolom</label>
+                    {columnSelect}
                   </div>
                   <div className="sheet-prop">
                     <label htmlFor="sheet-task-priority">Prioritas</label>
@@ -283,7 +283,7 @@ export function TaskFormDialog({
               </Dialog.Close>
             </header>
             <Dialog.Description className="sr-only">
-              Formulir tambah tugas dengan judul, deskripsi, status, prioritas, tanggal mulai, tanggal target, dan label.
+              Formulir tambah tugas dengan judul, deskripsi, kolom, prioritas, tanggal mulai, tanggal target, dan label.
             </Dialog.Description>
             <form id="modal-task-form" onSubmit={handleSubmit} noValidate>
               <div className="modal-body">
@@ -321,8 +321,8 @@ export function TaskFormDialog({
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="task-status">Status</label>
-                    {statusSelect}
+                    <label htmlFor="task-column">Kolom</label>
+                    {columnSelect}
                   </div>
                   <div className="field">
                     <label htmlFor="task-priority">Prioritas</label>

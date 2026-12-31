@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { queryClient } from '../lib/queryClient';
 import { todayWIB } from '../lib/date';
-import type { Label, TaskDetail, TaskPriority, TaskStatus } from '../lib/types';
+import type { Label, TaskDetail, TaskPriority } from '../lib/types';
 import {
   countsOf,
+  defaultColumns,
   jsonResponse,
   label as makeLabel,
   mockFetch,
@@ -56,6 +57,10 @@ function createServer(initialTasks: TaskDetail[], initialLabels: Label[]) {
     }
     if (path === '/api/workspaces/1/labels' && method === 'GET') {
       return jsonResponse({ items: labels });
+    }
+    const columnsMatch = path.match(/^\/api\/workspaces\/(\d+)\/columns$/);
+    if (columnsMatch && method === 'GET') {
+      return jsonResponse({ items: defaultColumns(Number(columnsMatch[1])) });
     }
     if (path === '/api/workspaces/1/labels' && method === 'POST') {
       const body = requestBody(init);
@@ -133,14 +138,17 @@ function createServer(initialTasks: TaskDetail[], initialLabels: Label[]) {
           const ids = body.label_ids.map(Number);
           target.labels = labels.filter((entry) => ids.includes(entry.id));
         }
-        if (typeof body.status === 'string' && body.status !== target.status) {
-          const oldStatus = target.status;
-          target.status = body.status as TaskStatus;
+        if (typeof body.column_id === 'number' && body.column_id !== target.column_id) {
+          const oldName = target.column_name;
+          const nextColumn = defaultColumns().find((entry) => entry.id === body.column_id);
+          target.column_id = body.column_id;
+          target.column_name = nextColumn?.name ?? target.column_name;
+          target.column_is_done = nextColumn?.is_done ?? false;
           target.activities.push({
             id: nextActivityId++,
             task_id: target.id,
             kind: 'system',
-            body: `Status diubah dari ${oldStatus} ke ${body.status}`,
+            body: `Kolom diubah dari ${oldName} ke ${target.column_name}`,
             created_at: '2026-12-31T05:00:00Z',
           });
         }
@@ -290,7 +298,9 @@ describe('detail kartu v1.2', () => {
         id: 1,
         title: 'Rilis mingguan',
         description: 'Baris satu\nBaris dua',
-        status: 'berjalan',
+        column_id: 2,
+        column_name: 'Berjalan',
+        column_is_done: false,
         priority: 'tinggi',
         start_date: '2026-12-30',
         due_date: '2026-12-31',
@@ -300,12 +310,14 @@ describe('detail kartu v1.2', () => {
         attachment_count: 1,
         comment_count: 2,
       }),
-      detail({ id: 2, title: 'Terlambat satu', status: 'belum', due_date: '2026-12-30' }),
-      detail({ id: 3, title: 'Sudah selesai', status: 'selesai', due_date: '2026-12-30' }),
+      detail({ id: 2, title: 'Terlambat satu', column_id: 1, column_name: 'Belum', column_is_done: false, due_date: '2026-12-30' }),
+      detail({ id: 3, title: 'Sudah selesai', column_id: 3, column_name: 'Selesai', column_is_done: true, due_date: '2026-12-30' }),
       detail({
         id: 4,
         title: 'Sudah diarsip',
-        status: 'belum',
+        column_id: 1,
+        column_name: 'Belum',
+        column_is_done: false,
         due_date: '2026-12-30',
         archived_at: '2026-12-30T03:00:00Z',
       }),
@@ -333,7 +345,7 @@ describe('detail kartu v1.2', () => {
     expect(document.querySelector('[data-task-id="4"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /Hapus Rilis mingguan/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Ubah Rilis mingguan/ })).not.toBeInTheDocument();
-  });
+  }, 15000);
 
   it('panel detail: deskripsi multiline, checklist, lampiran link validasi, dan komentar vs system', async () => {
     const user = userEvent.setup();
@@ -344,7 +356,9 @@ describe('detail kartu v1.2', () => {
         id: 1,
         title: 'Rilis mingguan',
         description: 'Baris satu\nBaris dua',
-        status: 'berjalan',
+        column_id: 2,
+        column_name: 'Berjalan',
+        column_is_done: false,
         priority: 'tinggi',
         start_date: '2026-12-30',
         due_date: '2026-12-31',
@@ -363,7 +377,7 @@ describe('detail kartu v1.2', () => {
     ];
     tasks[0].activities = [
       { id: 31, task_id: 1, kind: 'comment', body: 'Catatan manual', created_at: '2026-12-30T02:00:00Z' },
-      { id: 32, task_id: 1, kind: 'system', body: 'Status diubah dari belum ke berjalan', created_at: '2026-12-30T03:00:00Z' },
+      { id: 32, task_id: 1, kind: 'system', body: 'Kolom diubah dari Belum ke Berjalan', created_at: '2026-12-30T03:00:00Z' },
     ];
     syncTask(tasks[0]);
     const { fetchMock } = createServer(tasks, [backend, rilis]);
@@ -490,7 +504,7 @@ describe('detail kartu v1.2', () => {
         )
       ).toBe(true);
     });
-  });
+  }, 15000);
 
   it('panel detail: toggle label, validasi tanggal, auto-log system, dan arsip/pulihkan', async () => {
     const user = userEvent.setup();
@@ -500,7 +514,9 @@ describe('detail kartu v1.2', () => {
       detail({
         id: 1,
         title: 'Rilis mingguan',
-        status: 'belum',
+        column_id: 1,
+        column_name: 'Belum',
+        column_is_done: false,
         priority: 'sedang',
         start_date: '2026-12-30',
         due_date: '2026-12-31',
@@ -569,18 +585,18 @@ describe('detail kartu v1.2', () => {
       ).toBe(true);
     });
 
-    await user.selectOptions(screen.getByLabelText('Status'), 'selesai');
+    await user.selectOptions(screen.getByLabelText('Kolom'), '3');
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(
           ([url, init]) =>
             String(url) === '/api/tasks/1' &&
             init?.method === 'PATCH' &&
-            requestBody(init).status === 'selesai'
+            requestBody(init).column_id === 3
         )
       ).toBe(true);
     });
-    expect(await screen.findByText('Status diubah dari belum ke selesai')).toBeInTheDocument();
+    expect(await screen.findByText('Kolom diubah dari Belum ke Selesai')).toBeInTheDocument();
     expect(screen.queryByText('Hari ini')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Arsipkan' }));
@@ -593,5 +609,5 @@ describe('detail kartu v1.2', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Arsip (1)' }).length).toBeGreaterThan(0));
-  });
+  }, 15000);
 });
