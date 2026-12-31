@@ -1,3 +1,4 @@
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { PRIORITY_LABEL, type Column, type Task } from '../lib/types';
 import { dueBadge } from '../lib/date';
@@ -5,7 +6,7 @@ import {
   CalendarIcon,
   ChecklistIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
+  DragHandleIcon,
   LinkIcon,
   MessageIcon,
   OpenIcon,
@@ -15,12 +16,13 @@ interface TaskCardProps {
   task: Task;
   columns: Column[];
   disabled: boolean;
-  orderDisabled: boolean;
+  dragDisabled: boolean;
   orderIndex: number;
   isFirst: boolean;
   isLast: boolean;
   onMoveColumn: (task: Task, columnId: number) => void;
   onReorder: (task: Task, columnId: number, targetIndex: number) => void;
+  onDragStart: (task: Task, index: number, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onOpenDetail: (task: Task) => void;
 }
 
@@ -33,12 +35,13 @@ export function TaskCard({
   task,
   columns,
   disabled,
-  orderDisabled,
+  dragDisabled,
   orderIndex,
   isFirst,
   isLast,
   onMoveColumn,
   onReorder,
+  onDragStart,
   onOpenDetail,
 }: TaskCardProps) {
   const badge = dueBadge(task);
@@ -46,6 +49,33 @@ export function TaskCard({
 
   return (
     <article className="task-card" data-task-id={task.id}>
+      <div className="card-top-row">
+        <button
+          type="button"
+          className="card-drag-handle"
+          aria-label={`Geser kartu ${task.title}`}
+          title={
+            dragDisabled
+              ? 'Geser kartu dinonaktifkan. Gunakan pilihan kolom untuk memindahkan kartu.'
+              : 'Geser kartu atau tekan panah atas/bawah untuk mengubah urutan'
+          }
+          disabled={dragDisabled}
+          onPointerDown={(event) => onDragStart(task, orderIndex, event)}
+          onKeyDown={(event) => {
+            if (dragDisabled) return;
+            if (event.key === 'ArrowUp') {
+              if (isFirst) return;
+              event.preventDefault();
+              onReorder(task, task.column_id, orderIndex - 1);
+            } else if (event.key === 'ArrowDown') {
+              if (isLast) return;
+              event.preventDefault();
+              onReorder(task, task.column_id, orderIndex + 1);
+            }
+          }}
+        >
+          <DragHandleIcon size={16} />
+        </button>
       <button
         type="button"
         className="card-body-trigger"
@@ -108,6 +138,7 @@ export function TaskCard({
           )}
         </span>
       </button>
+      </div>
       <div className="task-actions card-footer">
         <div className="card-footer-main">
           <label className="move-wrap">
@@ -127,28 +158,6 @@ export function TaskCard({
             </select>
             <ChevronDownIcon size={12} />
           </label>
-          <div className="card-order-buttons">
-            <button
-              type="button"
-              className="card-order-btn"
-              aria-label="Naikkan urutan kartu"
-              title="Naikkan urutan kartu"
-              disabled={orderDisabled || isFirst}
-              onClick={() => onReorder(task, task.column_id, orderIndex - 1)}
-            >
-              <ChevronUpIcon size={13} />
-            </button>
-            <button
-              type="button"
-              className="card-order-btn"
-              aria-label="Turunkan urutan kartu"
-              title="Turunkan urutan kartu"
-              disabled={orderDisabled || isLast}
-              onClick={() => onReorder(task, task.column_id, orderIndex + 1)}
-            >
-              <ChevronDownIcon size={13} />
-            </button>
-          </div>
         </div>
         <button
           type="button"

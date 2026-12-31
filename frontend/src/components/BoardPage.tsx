@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, WifiOff } from 'lucide-react';
@@ -20,9 +21,11 @@ import {
 import {
   FILTER_ORDER,
   PRIORITY_LABEL,
+  type Column,
   type Task,
   type TaskCounts,
   type TaskInput,
+  type TaskListResponse,
   type TaskPatch,
   type TaskPriority,
   type Workspace,
@@ -43,6 +46,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
+  DragHandleIcon,
   FilterIcon,
   FolderIcon,
   LockIcon,
@@ -76,6 +80,56 @@ function workspaceErrorMessage(err: unknown, mode: 'save' | 'delete'): string {
   return mode === 'delete' ? 'Gagal menghapus workspace. Coba lagi.' : 'Gagal menyimpan workspace. Coba lagi.';
 }
 
+interface PendingDrag {
+  task: Task;
+  fromColumnId: number;
+  fromIndex: number;
+  startX: number;
+  startY: number;
+  pointerId: number;
+  captureEl: HTMLElement | null;
+}
+
+interface DragState {
+  task: Task;
+  fromColumnId: number;
+  fromIndex: number;
+  pointerX: number;
+  pointerY: number;
+  targetColumnId: number | null;
+  targetIndex: number;
+}
+
+const DRAG_THRESHOLD = 6;
+
+function applyOptimisticMove(
+  data: TaskListResponse,
+  columns: Column[],
+  task: Task,
+  targetColumnId: number,
+  targetIndex: number
+): TaskListResponse {
+  const targetColumn = columns.find((column) => column.id === targetColumnId);
+  if (!targetColumn) return data;
+  const moved: Task = {
+    ...task,
+    column_id: targetColumnId,
+    column_name: targetColumn.name,
+    column_is_done: targetColumn.is_done,
+  };
+  const buckets = new Map<number, Task[]>();
+  for (const column of columns) buckets.set(column.id, []);
+  for (const item of data.items) {
+    if (item.id === task.id) continue;
+    buckets.get(item.column_id)?.push(item);
+  }
+  const targetList = buckets.get(targetColumnId);
+  if (!targetList) return data;
+  targetList.splice(Math.max(0, Math.min(targetIndex, targetList.length)), 0, moved);
+  const items = columns.flatMap((column) => buckets.get(column.id) ?? []);
+  return { ...data, items };
+}
+
 interface BoardPageProps {
   onLogout: () => void;
   logoutError?: string | null;
@@ -102,6 +156,12 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<Workspace | null>(null);
   const [workspaceSheetError, setWorkspaceSheetError] = useState<string | null>(null);
+  const boardRef = useRef<HTMLElement | null>(null);
+  const pendingDragRef = useRef<PendingDrag | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const movingRef = useRef(false);
+  const [dragState, setDragState] = useState<DragState | null>(null);
 
   const workspacesQuery = useQuery({
     queryKey: ['workspaces'],
@@ -149,6 +209,13 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
   }, []);
 
   const labelsQuery = useQuery({
@@ -285,6 +352,9 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   }, [columns, items]);
 
   const isFiltered = trimmedQ !== '' || priority !== '' || labelId !== null;
+  useEffect(() => {
+    if (pendingDragRef.current || dragRef.current) finishDrag(true);
+  }, [online, view, isFiltered, activeWorkspaceId]);
   const mutationBusy =
     createMutation.isPending ||
     updateMutation.isPending ||
@@ -293,6 +363,13 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const workspaceBusy =
     createWorkspaceMutation.isPending || updateWorkspaceMutation.isPending || deleteWorkspaceMutation.isPending;
   const controlsDisabled = !online || mutationBusy;
+  const dragDisabled =
+    controlsDisabled ||
+    isFiltered ||
+    tasksQuery.isPlaceholderData ||
+    tasksQuery.isFetching ||
+    dragState !== null ||
+    view !== 'board';
   const anySheetOpen =
     workspaceSheetOpen || filterSheetOpen || labelManagerOpen || columnManagerOpen || detailTaskId !== null;
   const firstColumnId = columns[0]?.id ?? null;
@@ -433,17 +510,248 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     }
   }
 
-  async function handleReorder(task: Task, columnId: number, targetIndex: number) {
+  async function performMove(task: Task, columnId: number, targetIndex: number) {
+    if (movingRef.current) return;
+    movingRef.current = true;
+    const active = document.activeElement;
+    const refocusHandle =
+      active instanceof HTMLElement &&
+      active.classList.contains('card-drag-handle') &&
+      active.closest(`[data-task-id="${task.id}"]`) !== null;
     setActionMessage(null);
+    const queryKey = ['tasks', activeWorkspaceId, trimmedQ, priority, labelId] as const;
+    const snapshot = queryClient.getQueryData<TaskListResponse>(queryKey);
+    if (snapshot) {
+      queryClient.setQueryData(
+        queryKey,
+        applyOptimisticMove(snapshot, columns, task, columnId, targetIndex)
+      );
+    }
     try {
       await orderMutation.mutateAsync({ id: task.id, columnId, targetIndex });
     } catch (err) {
+      if (snapshot) queryClient.setQueryData(queryKey, snapshot);
       if (err instanceof ApiError && err.status === 404) {
         await refreshAfter404();
       } else {
-        setActionMessage(err instanceof ApiError ? err.message : 'Gagal mengubah urutan kartu.');
+        setActionMessage(err instanceof ApiError ? err.message : 'Gagal memindahkan kartu.');
+      }
+    } finally {
+      movingRef.current = false;
+      if (refocusHandle && document.activeElement !== active) {
+        const handle = document.querySelector<HTMLElement>(
+          `[data-task-id="${task.id}"] .card-drag-handle`
+        );
+        handle?.focus();
       }
     }
+  }
+
+  function handleReorder(task: Task, columnId: number, targetIndex: number) {
+    void performMove(task, columnId, targetIndex);
+  }
+
+  function computeDropTarget(
+    clientX: number,
+    clientY: number,
+    draggedId: number,
+    fallbackTarget?: EventTarget | null
+  ): { columnId: number; index: number } | null {
+    const under =
+      (typeof document.elementFromPoint === 'function'
+        ? document.elementFromPoint(clientX, clientY)
+        : null) ??
+      (fallbackTarget instanceof Element ? fallbackTarget : null);
+    const columnEl = under?.closest('[data-column-id]');
+    if (!columnEl) return null;
+    const columnId = Number(columnEl.getAttribute('data-column-id'));
+    if (!Number.isInteger(columnId)) return null;
+    const cards = Array.from(
+      columnEl.querySelectorAll('.cards .task-card[data-task-id]')
+    ).filter((el) => Number(el.getAttribute('data-task-id')) !== draggedId);
+    let index = cards.length;
+    let measurable = false;
+    for (let i = 0; i < cards.length; i += 1) {
+      const rect = cards[i].getBoundingClientRect();
+      if (rect.height > 0) {
+        measurable = true;
+        if (clientY < rect.top + rect.height / 2) {
+          index = i;
+          break;
+        }
+      }
+    }
+    if (!measurable && under) {
+      const cardEl = under.closest('[data-task-id]');
+      if (cardEl && columnEl.contains(cardEl) && Number(cardEl.getAttribute('data-task-id')) !== draggedId) {
+        const cardIndex = cards.indexOf(cardEl);
+        if (cardIndex >= 0) index = cardIndex;
+      }
+    }
+    return { columnId, index };
+  }
+
+  function autoScrollBoard(clientX: number, clientY: number) {
+    const board = boardRef.current;
+    if (!board) return;
+    const reduce =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = reduce ? 'auto' : 'smooth';
+    const edge = 48;
+    const rect = board.getBoundingClientRect();
+    if (rect.width > 0 && board.scrollWidth > board.clientWidth) {
+      let delta = 0;
+      if (clientX < rect.left + edge) delta = -16;
+      else if (clientX > rect.right - edge) delta = 16;
+      if (delta !== 0) {
+        if (typeof board.scrollBy === 'function') {
+          try {
+            board.scrollBy({ left: delta, behavior });
+          } catch {
+            board.scrollLeft += delta;
+          }
+        } else {
+          board.scrollLeft += delta;
+        }
+      }
+    }
+    const viewportHeight = window.innerHeight || 0;
+    if (viewportHeight > 0 && typeof window.scrollBy === 'function') {
+      if (clientY < edge) {
+        try {
+          window.scrollBy({ top: -16, behavior });
+        } catch {
+          // abaikan lingkungan tanpa dukungan scrollBy
+        }
+      } else if (clientY > viewportHeight - edge) {
+        try {
+          window.scrollBy({ top: 16, behavior });
+        } catch {
+          // abaikan lingkungan tanpa dukungan scrollBy
+        }
+      }
+    }
+  }
+
+  function clearDragListeners() {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+  }
+
+  function finishDrag(cancelled: boolean, clientX?: number, clientY?: number) {
+    const pending = pendingDragRef.current;
+    const current = dragRef.current;
+    pendingDragRef.current = null;
+    dragRef.current = null;
+    clearDragListeners();
+    setDragState(null);
+    if (!pending || !current || cancelled) return;
+    let target: { columnId: number; index: number } | null =
+      current.targetColumnId !== null
+        ? { columnId: current.targetColumnId, index: current.targetIndex }
+        : null;
+    if (clientX !== undefined && clientY !== undefined) {
+      const computed = computeDropTarget(clientX, clientY, pending.task.id);
+      if (computed) target = computed;
+      else if (typeof document.elementFromPoint === 'function') target = null;
+    }
+    if (!target) return;
+    if (target.columnId === pending.fromColumnId && target.index === pending.fromIndex) return;
+    void performMove(pending.task, target.columnId, target.index);
+  }
+
+  function startDrag(task: Task, fromIndex: number, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (dragDisabled || dragState || pendingDragRef.current) return;
+    if (event.button !== 0) return;
+    const captureEl = boardRef.current;
+    const pointerId = event.pointerId;
+    try {
+      captureEl?.setPointerCapture?.(pointerId);
+    } catch {
+      // pointer capture opsional di lingkungan uji
+    }
+    pendingDragRef.current = {
+      task,
+      fromColumnId: task.column_id,
+      fromIndex,
+      startX: event.clientX,
+      startY: event.clientY,
+      pointerId,
+      captureEl,
+    };
+    const onPointerMove = (nativeEvent: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || nativeEvent.pointerId !== pending.pointerId) return;
+      let current = dragRef.current;
+      if (!current) {
+        if (
+          Math.hypot(nativeEvent.clientX - pending.startX, nativeEvent.clientY - pending.startY) <
+          DRAG_THRESHOLD
+        ) {
+          return;
+        }
+        current = {
+          task: pending.task,
+          fromColumnId: pending.fromColumnId,
+          fromIndex: pending.fromIndex,
+          pointerX: nativeEvent.clientX,
+          pointerY: nativeEvent.clientY,
+          targetColumnId: pending.fromColumnId,
+          targetIndex: pending.fromIndex,
+        };
+      }
+      const drop = computeDropTarget(
+        nativeEvent.clientX,
+        nativeEvent.clientY,
+        pending.task.id,
+        nativeEvent.target
+      );
+      const next: DragState = {
+        ...current,
+        pointerX: nativeEvent.clientX,
+        pointerY: nativeEvent.clientY,
+        targetColumnId: drop ? drop.columnId : null,
+        targetIndex: drop ? drop.index : 0,
+      };
+      dragRef.current = next;
+      setDragState(next);
+      autoScrollBoard(nativeEvent.clientX, nativeEvent.clientY);
+    };
+    const onPointerUp = (nativeEvent: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || nativeEvent.pointerId !== pending.pointerId) return;
+      finishDrag(false, nativeEvent.clientX, nativeEvent.clientY);
+    };
+    const onPointerCancel = (nativeEvent: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending || nativeEvent.pointerId !== pending.pointerId) return;
+      finishDrag(true);
+    };
+    const onKeyDown = (nativeEvent: KeyboardEvent) => {
+      if (nativeEvent.key === 'Escape') {
+        nativeEvent.preventDefault();
+        finishDrag(true);
+      }
+    };
+    const onBlur = () => finishDrag(true);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', onBlur);
+    dragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', onBlur);
+      try {
+        captureEl?.releasePointerCapture?.(pointerId);
+      } catch {
+        // abaikan bila pointer capture tidak aktif
+      }
+    };
   }
 
   async function handleRestore(task: Task) {
@@ -498,6 +806,78 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       : archiveQuery.error
         ? 'Gagal memuat daftar arsip. Coba lagi.'
         : null;
+
+  function renderColumnNodes(column: Column, list: Task[]): ReactNode[] {
+    const nodes: ReactNode[] = [];
+    if (!dragState) {
+      list.forEach((task, index) => {
+        nodes.push(
+          <TaskCard
+            key={task.id}
+            task={task}
+            columns={columns}
+            disabled={controlsDisabled}
+            dragDisabled={dragDisabled}
+            orderIndex={index}
+            isFirst={index === 0}
+            isLast={index === list.length - 1}
+            onMoveColumn={handleMove}
+            onReorder={handleReorder}
+            onDragStart={startDrag}
+            onOpenDetail={(item) => setDetailTaskId(item.id)}
+          />
+        );
+      });
+      return nodes;
+    }
+    const isTarget = dragState.targetColumnId === column.id;
+    const targetIndex = dragState.targetIndex;
+    const containsDragged = list.some((task) => task.id === dragState.task.id);
+    const visibleCount = containsDragged ? list.length - 1 : list.length;
+    let visibleIndex = 0;
+    for (const task of list) {
+      if (task.id === dragState.task.id) {
+        nodes.push(
+          <div key={`placeholder-${task.id}`} className="dnd-placeholder">
+            Posisi asal
+          </div>
+        );
+        continue;
+      }
+      if (isTarget && visibleIndex === targetIndex) {
+        nodes.push(
+          <div key={`drop-line-${visibleIndex}`} className="dnd-drop-line">
+            <span className="dnd-drop-line-tag">Lepas di sini</span>
+          </div>
+        );
+      }
+      nodes.push(
+        <TaskCard
+          key={task.id}
+          task={task}
+          columns={columns}
+          disabled={controlsDisabled}
+          dragDisabled={dragDisabled}
+          orderIndex={visibleIndex}
+          isFirst={visibleIndex === 0}
+          isLast={visibleIndex === visibleCount - 1}
+          onMoveColumn={handleMove}
+          onReorder={handleReorder}
+          onDragStart={startDrag}
+          onOpenDetail={(item) => setDetailTaskId(item.id)}
+        />
+      );
+      visibleIndex += 1;
+    }
+    if (isTarget && visibleIndex === targetIndex) {
+      nodes.push(
+        <div key="drop-line-end" className="dnd-drop-line">
+          <span className="dnd-drop-line-tag">Lepas di sini</span>
+        </div>
+      );
+    }
+    return nodes;
+  }
 
   function renderFilters(ariaLabel: string) {
     return (
@@ -870,12 +1250,17 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   </button>
                 </div>
               ) : tasksQuery.data && columnsQuery.isSuccess ? (
-                <section className="board" aria-label="Papan Kanban">
+                <section
+                  className={`board${dragState ? ' is-dragging' : ''}`}
+                  aria-label="Papan Kanban"
+                  ref={boardRef}
+                >
                   {columns.map((column) => {
                     const list = columnTasks.get(column.id) ?? [];
+                    const isTarget = dragState?.targetColumnId === column.id;
                     return (
                       <section
-                        className="column"
+                        className={`column${isTarget ? ' is-drop-target' : ''}`}
                         key={column.id}
                         data-column-id={column.id}
                         data-done={column.is_done ? 'true' : 'false'}
@@ -897,18 +1282,25 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                               {list.length}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            aria-label={`Tambah tugas di kolom ${column.name}`}
-                            disabled={controlsDisabled}
-                            onClick={() => setDialogState({ columnId: column.id })}
-                          >
-                            <PlusIcon size={15} />
-                          </button>
+                          <div className="column-head-actions">
+                            {isTarget && <span className="column-drop-hint">Target kolom</span>}
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              aria-label={`Tambah tugas di kolom ${column.name}`}
+                              disabled={controlsDisabled}
+                              onClick={() => setDialogState({ columnId: column.id })}
+                            >
+                              <PlusIcon size={15} />
+                            </button>
+                          </div>
                         </header>
 
-                        {list.length === 0 ? (
+                        {dragState && isTarget && list.length === 0 ? (
+                          <div className="dnd-placeholder">
+                            Lepas di sini untuk memindahkan ke {column.name}
+                          </div>
+                        ) : list.length === 0 ? (
                           <div className="column-empty">
                             <strong>Belum ada tugas</strong>
                             {totalTasks === 0
@@ -916,28 +1308,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                               : 'Tidak ada tugas yang cocok di kolom ini.'}
                           </div>
                         ) : (
-                          <div className="cards">
-                            {list.map((task, index) => (
-                              <TaskCard
-                                key={task.id}
-                                task={task}
-                                columns={columns}
-                                disabled={controlsDisabled}
-                                orderDisabled={
-                                  controlsDisabled ||
-                                  isFiltered ||
-                                  tasksQuery.isPlaceholderData ||
-                                  tasksQuery.isFetching
-                                }
-                                orderIndex={index}
-                                isFirst={index === 0}
-                                isLast={index === list.length - 1}
-                                onMoveColumn={handleMove}
-                                onReorder={handleReorder}
-                                onOpenDetail={(item) => setDetailTaskId(item.id)}
-                              />
-                            ))}
-                          </div>
+                          <div className="cards">{renderColumnNodes(column, list)}</div>
                         )}
                       </section>
                     );
@@ -952,6 +1323,42 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                     <PlusIcon size={15} />
                     <span>Tambah Kolom</span>
                   </button>
+                  {dragState && (
+                    <>
+                      <div className="dnd-status-pill" role="status">
+                        <DragHandleIcon size={14} />
+                        <span>
+                          Memindahkan "{dragState.task.title}" ke{' '}
+                          {columns.find((column) => column.id === dragState.targetColumnId)?.name ??
+                            'kolom tujuan'}
+                        </span>
+                      </div>
+                      <div
+                        className="task-card is-drag-preview"
+                        aria-hidden="true"
+                        style={{
+                          position: 'fixed',
+                          left: dragState.pointerX + 12,
+                          top: dragState.pointerY + 12,
+                          width: 286,
+                        }}
+                      >
+                        <div className="card-top-row">
+                          <span className="card-drag-handle" aria-hidden="true">
+                            <DragHandleIcon size={16} />
+                          </span>
+                          <span className="card-body-trigger">
+                            <span className="task-title">{dragState.task.title}</span>
+                            <span className="card-meta-strip">
+                              <span className="priority-badge" data-priority={dragState.task.priority}>
+                                {PRIORITY_LABEL[dragState.task.priority]}
+                              </span>
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </section>
               ) : null}
             </>

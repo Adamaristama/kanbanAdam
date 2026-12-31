@@ -118,8 +118,7 @@ describe('state wajib UI', () => {
 
     expect(screen.getByRole('button', { name: 'Tambah Tugas' })).toBeDisabled();
     expect(screen.getByLabelText('Pindah kolom untuk Tugas contoh')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Naikkan urutan kartu' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Turunkan urutan kartu' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Geser kartu Tugas contoh' })).toBeDisabled();
     for (const logoutButton of screen.getAllByRole('button', { name: 'Keluar' })) {
       expect(logoutButton).toBeDisabled();
     }

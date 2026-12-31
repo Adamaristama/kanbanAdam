@@ -548,7 +548,7 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
     });
   });
 
-  it('tombol urutan kartu Naik/Turun, nonaktif di ujung/filter, dan select pindah kolom dinamis', async () => {
+  it('handle Geser kartu keyboard, nonaktif saat filter, dan select pindah kolom dinamis', async () => {
     const user = userEvent.setup();
     const backend = createColumnsBackend({
       columns: [
@@ -567,14 +567,13 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
     await screen.findByText('Satu');
     const card = (id: number) => document.querySelector(`[data-task-id="${id}"]`) as HTMLElement;
 
-    expect(within(card(1)).getByRole('button', { name: 'Naikkan urutan kartu' })).toBeDisabled();
-    expect(within(card(1)).getByRole('button', { name: 'Turunkan urutan kartu' })).toBeEnabled();
-    expect(within(card(2)).getByRole('button', { name: 'Naikkan urutan kartu' })).toBeEnabled();
-    expect(within(card(2)).getByRole('button', { name: 'Turunkan urutan kartu' })).toBeEnabled();
-    expect(within(card(3)).getByRole('button', { name: 'Naikkan urutan kartu' })).toBeEnabled();
-    expect(within(card(3)).getByRole('button', { name: 'Turunkan urutan kartu' })).toBeDisabled();
+    const handle1 = within(card(1)).getByRole('button', { name: 'Geser kartu Satu' });
+    expect(handle1).toBeEnabled();
+    expect(within(card(1)).queryByRole('button', { name: 'Naikkan urutan kartu' })).not.toBeInTheDocument();
+    expect(within(card(1)).queryByRole('button', { name: 'Turunkan urutan kartu' })).not.toBeInTheDocument();
 
-    await user.click(within(card(1)).getByRole('button', { name: 'Turunkan urutan kartu' }));
+    handle1.focus();
+    await user.keyboard('{ArrowDown}');
     await waitFor(() => {
       const call = backend.fetchMock.mock.calls.find(
         ([url, init]) => String(url) === '/api/tasks/1/move' && init?.method === 'POST'
@@ -595,8 +594,9 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
       'Satu'
     );
     await waitFor(() => expect(screen.queryByText('Dua')).not.toBeInTheDocument());
-    expect(within(card(1)).getByRole('button', { name: 'Naikkan urutan kartu' })).toBeDisabled();
-    expect(within(card(1)).getByRole('button', { name: 'Turunkan urutan kartu' })).toBeDisabled();
+    const filteredHandle = within(card(1)).getByRole('button', { name: 'Geser kartu Satu' });
+    expect(filteredHandle).toBeDisabled();
+    expect(filteredHandle).toHaveAttribute('title', expect.stringContaining('pilihan kolom'));
     await user.click(within(searchRegion).getByRole('button', { name: 'Hapus pencarian' }));
     await screen.findByText('Dua');
 
