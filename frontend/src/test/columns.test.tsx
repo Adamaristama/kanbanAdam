@@ -373,7 +373,8 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
     expect(document.querySelector('.column-done-pill')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '+ Tambah Kolom' }));
-    expect(await screen.findByRole('heading', { name: 'Kelola Kolom' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Kelola Kolom' })).toHaveAttribute('aria-selected', 'true');
     const row = document.querySelector('.column-manage-item[data-column-id="1"]') as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Hapus kolom Backlog' })).toBeDisabled();
     expect(
@@ -405,8 +406,8 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
 
     render(<App />);
     await screen.findByText('Aktif satu');
-    await user.click(screen.getAllByRole('button', { name: 'Kelola Kolom' })[0]);
-    expect(await screen.findByRole('heading', { name: 'Kelola Kolom' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
+    expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
 
     const row1 = document.querySelector('.column-manage-item[data-column-id="1"]') as HTMLElement;
     expect(within(row1).getByRole('button', { name: 'Hapus kolom Belum' })).toBeDisabled();
@@ -482,8 +483,8 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
     });
     await waitFor(() => expect(document.querySelector('.column-manage-item[data-column-id="4"]')).toBeNull());
 
-    await user.click(screen.getByRole('button', { name: 'Tutup kelola kolom' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Kelola Kolom' })).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Tutup atur papan' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Atur Papan' })).not.toBeInTheDocument());
 
     expect(await screen.findByRole('heading', { name: 'Antrean' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Ide Baru' })).toBeInTheDocument();
@@ -538,10 +539,10 @@ describe('kolom dinamis dan urutan kartu 4A', () => {
     expect(within(card4).queryByText('Terlambat')).not.toBeInTheDocument();
     expect(within(card4).queryByText('Hari ini')).not.toBeInTheDocument();
 
-    await user.click(screen.getAllByRole('button', { name: 'Kelola Kolom' })[0]);
-    await screen.findByRole('heading', { name: 'Kelola Kolom' });
+    await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
+    await screen.findByRole('heading', { name: 'Atur Papan' });
     await user.click(screen.getByRole('checkbox', { name: 'Tandai Aktif sebagai kolom selesai' }));
-    await user.click(screen.getByRole('button', { name: 'Tutup kelola kolom' }));
+    await user.click(screen.getByRole('button', { name: 'Tutup atur papan' }));
     await waitFor(() => {
       expect(within(card1).queryByText('Terlambat')).not.toBeInTheDocument();
       expect(within(card2).queryByText('Hari ini')).not.toBeInTheDocument();

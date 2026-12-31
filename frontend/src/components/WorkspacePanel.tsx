@@ -1,6 +1,8 @@
-import { Fragment, useState, type FormEvent } from 'react';
-import type { Workspace } from '../lib/types';
-import { ArchiveIcon, BoardIcon, EditIcon, FolderIcon, TagIcon, TrashIcon } from './Icons';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { listWorkspaceTemplates } from '../lib/api';
+import type { Workspace, WorkspaceTemplate } from '../lib/types';
+import { ArchiveIcon, BoardIcon, EditIcon, FolderIcon, TagIcon, TemplateIcon, TrashIcon } from './Icons';
 
 interface WorkspacePanelProps {
   variant: 'desktop' | 'sheet';
@@ -10,12 +12,15 @@ interface WorkspacePanelProps {
   offline: boolean;
   busy: boolean;
   onSelect: (workspace: Workspace) => void;
-  onAdd: (name: string) => Promise<void>;
+  onAdd: (name: string, templateId?: number) => Promise<void>;
   onRename: (id: number, name: string) => Promise<void>;
   onDelete: (workspace: Workspace) => void;
   onOpenArchive?: () => void;
   onOpenLabels?: () => void;
   onOpenColumns?: () => void;
+  onOpenTemplates?: () => void;
+  addTemplate?: WorkspaceTemplate | null;
+  onAddTemplateConsumed?: () => void;
 }
 
 type FormState = { mode: 'add' } | { mode: 'rename'; workspace: Workspace } | null;
@@ -50,11 +55,30 @@ export function WorkspacePanel({
   onOpenArchive,
   onOpenLabels,
   onOpenColumns,
+  onOpenTemplates,
+  addTemplate = null,
+  onAddTemplateConsumed,
 }: WorkspacePanelProps) {
   const [form, setForm] = useState<FormState>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [templateId, setTemplateId] = useState('');
+  const templatesQuery = useQuery({
+    queryKey: ['workspace-templates'],
+    queryFn: listWorkspaceTemplates,
+    enabled: form?.mode === 'add' || addTemplate !== null,
+  });
+  const templates = templatesQuery.data ?? [];
+
+  useEffect(() => {
+    if (!addTemplate) return;
+    setForm({ mode: 'add' });
+    setName('');
+    setError(null);
+    setTemplateId(String(addTemplate.id));
+    onAddTemplateConsumed?.();
+  }, [addTemplate, onAddTemplateConsumed]);
 
   const canMutate = !offline && !busy && !submitting;
   const isDesktop = variant === 'desktop';
@@ -63,6 +87,7 @@ export function WorkspacePanel({
     setForm({ mode: 'add' });
     setName('');
     setError(null);
+    setTemplateId('');
   }
 
   function openRename(workspace: Workspace) {
@@ -75,6 +100,7 @@ export function WorkspacePanel({
     setForm(null);
     setName('');
     setError(null);
+    setTemplateId('');
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -90,7 +116,8 @@ export function WorkspacePanel({
     setSubmitting(true);
     try {
       if (form.mode === 'add') {
-        await onAdd(result.name);
+        const parsedTemplateId = templateId ? Number(templateId) : undefined;
+        await onAdd(result.name, parsedTemplateId);
       } else {
         await onRename(form.workspace.id, result.name);
       }
@@ -104,9 +131,55 @@ export function WorkspacePanel({
 
   const inputId = `ws-name-${variant}-${form?.mode === 'rename' ? form.workspace.id : 'new'}`;
   const inputLabel = form?.mode === 'rename' ? 'Ubah nama workspace' : 'Nama workspace baru';
+  const selectedTemplate =
+    templateId !== '' ? templates.find((template) => String(template.id) === templateId) ?? null : null;
+  const templatePreview = selectedTemplate ? (
+    <div className="template-preview">
+      <span>Kolom yang akan dibuat:</span>
+      <span className="template-col-chips">
+        {selectedTemplate.columns.map((column, index) => (
+          <span
+            key={`${column.name}-${index}`}
+            className={`template-col-chip${column.is_done ? ' is-done' : ''}`}
+          >
+            {column.name}
+          </span>
+        ))}
+      </span>
+    </div>
+  ) : (
+    <div className="template-preview">
+      <span>Workspace kosong: 3 kolom awal (Belum, Berjalan, Selesai).</span>
+    </div>
+  );
 
   const formElement = form ? (
     <form className="ws-inline-form" onSubmit={handleSubmit} noValidate>
+      {form.mode === 'add' && (
+        <>
+          <div className="template-shortcut-bar">
+            <label className="template-shortcut-label" htmlFor={`ws-template-${variant}`}>
+              Pakai Template
+            </label>
+            <select
+              className="select template-shortcut-select"
+              id={`ws-template-${variant}`}
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+              disabled={submitting || offline}
+            >
+              <option value="">Workspace kosong (3 kolom awal)</option>
+              {templates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                  {template.is_builtin ? ' (Preset)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          {templatePreview}
+        </>
+      )}
       <label className="sr-only" htmlFor={inputId}>
         {inputLabel}
       </label>
@@ -231,6 +304,15 @@ export function WorkspacePanel({
         >
           <BoardIcon size={16} />
           <span>Kelola Kolom</span>
+        </button>
+        <button
+          type="button"
+          className="sheet-shortcut-btn"
+          onClick={onOpenTemplates}
+          disabled={!onOpenTemplates || activeId === null}
+        >
+          <TemplateIcon size={16} />
+          <span>Template</span>
         </button>
         <button
           type="button"

@@ -100,6 +100,7 @@ export interface TaskInput {
   start_date: string | null;
   due_date: string | null;
   label_ids: number[];
+  checklist_items?: string[];
 }
 
 export interface TaskCreateInput extends TaskInput {
@@ -132,6 +133,48 @@ export interface TaskListResponse {
 
 export interface WorkspaceInput {
   name: string;
+  template_id?: number;
+}
+
+export interface CardTemplate {
+  id: number;
+  name: string;
+  default_title: string;
+  description: string;
+  priority: TaskPriority;
+  checklist_items: string[];
+}
+
+export interface CardTemplateInput {
+  name: string;
+  default_title: string;
+  description?: string;
+  priority?: TaskPriority;
+  checklist_items?: string[];
+}
+
+export type CardTemplatePatch = Partial<CardTemplateInput>;
+
+export interface WorkspaceTemplateColumn {
+  name: string;
+  is_done: boolean;
+}
+
+export interface WorkspaceTemplate {
+  id: number;
+  name: string;
+  is_builtin: boolean;
+  columns: WorkspaceTemplateColumn[];
+}
+
+export interface WorkspaceTemplateInput {
+  name: string;
+  columns: WorkspaceTemplateColumn[];
+}
+
+export interface WorkspaceTemplatePatch {
+  name?: string;
+  columns?: WorkspaceTemplateColumn[];
 }
 
 export interface WorkspaceResponse {

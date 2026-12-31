@@ -240,3 +240,46 @@ export function RestoreIcon({ size = 14 }: IconProps) {
     </svg>
   );
 }
+
+export function ChevronLeftIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="m14.5 6-6 6 6 6" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="m9.5 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+export function SettingsIcon({ size = 15 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M4 7h9" />
+      <path d="M17 7h3" />
+      <circle cx="15" cy="7" r="2" />
+      <path d="M4 12h3" />
+      <path d="M11 12h9" />
+      <circle cx="9" cy="12" r="2" />
+      <path d="M4 17h11" />
+      <path d="M19 17h1" />
+      <circle cx="17" cy="17" r="2" />
+    </svg>
+  );
+}
+
+export function TemplateIcon({ size = 15 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <rect x="4" y="3.5" width="16" height="17" rx="2.5" />
+      <path d="M8 8h8" />
+      <path d="M8 12h8" />
+      <path d="M8 16h5" />
+    </svg>
+  );
+}

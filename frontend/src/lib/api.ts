@@ -1,6 +1,9 @@
 import type {
   Attachment,
   AuthResponse,
+  CardTemplate,
+  CardTemplateInput,
+  CardTemplatePatch,
   ChecklistItem,
   Activity,
   Column,
@@ -16,9 +19,20 @@ import type {
   Workspace,
   WorkspaceInput,
   WorkspaceResponse,
+  WorkspaceTemplate,
+  WorkspaceTemplateInput,
+  WorkspaceTemplatePatch,
 } from './types';
 
-type ApiContext = 'login' | 'auth' | 'tasks' | 'workspaces' | 'columns' | 'labels' | 'generic';
+type ApiContext =
+  | 'login'
+  | 'auth'
+  | 'tasks'
+  | 'workspaces'
+  | 'columns'
+  | 'labels'
+  | 'templates'
+  | 'generic';
 
 export class ApiError extends Error {
   status: number;
@@ -51,6 +65,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'workspaces') return 'Workspace tidak ditemukan.';
     if (context === 'columns') return 'Kolom tidak ditemukan.';
     if (context === 'labels') return 'Label tidak ditemukan.';
+    if (context === 'templates') return 'Template tidak ditemukan.';
     return 'Data tidak ditemukan.';
   }
   if (status === 400) {
@@ -59,6 +74,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'workspaces') return 'Data workspace tidak valid.';
     if (context === 'columns') return 'Data kolom tidak valid.';
     if (context === 'labels') return 'Data label tidak valid.';
+    if (context === 'templates') return 'Data template tidak valid.';
     return 'Permintaan tidak valid.';
   }
   if (status === 409) return 'Permintaan bertentangan dengan data saat ini.';
@@ -333,4 +349,61 @@ export function deleteActivity(taskId: number, activityId: number): Promise<void
     { method: 'DELETE' },
     { context: 'tasks' }
   );
+}
+
+export async function listCardTemplates(): Promise<CardTemplate[]> {
+  const data = await request<{ items: CardTemplate[] }>('/api/card-templates', {}, { context: 'templates' });
+  return data.items;
+}
+
+export function createCardTemplate(input: CardTemplateInput): Promise<{ item: CardTemplate }> {
+  return request<{ item: CardTemplate }>(
+    '/api/card-templates',
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'templates' }
+  );
+}
+
+export function updateCardTemplate(id: number, patch: CardTemplatePatch): Promise<{ item: CardTemplate }> {
+  return request<{ item: CardTemplate }>(
+    `/api/card-templates/${id}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+    { context: 'templates' }
+  );
+}
+
+export function deleteCardTemplate(id: number): Promise<void> {
+  return request<void>(`/api/card-templates/${id}`, { method: 'DELETE' }, { context: 'templates' });
+}
+
+export async function listWorkspaceTemplates(): Promise<WorkspaceTemplate[]> {
+  const data = await request<{ items: WorkspaceTemplate[] }>(
+    '/api/workspace-templates',
+    {},
+    { context: 'templates' }
+  );
+  return data.items;
+}
+
+export function createWorkspaceTemplate(input: WorkspaceTemplateInput): Promise<{ item: WorkspaceTemplate }> {
+  return request<{ item: WorkspaceTemplate }>(
+    '/api/workspace-templates',
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'templates' }
+  );
+}
+
+export function updateWorkspaceTemplate(
+  id: number,
+  patch: WorkspaceTemplatePatch
+): Promise<{ item: WorkspaceTemplate }> {
+  return request<{ item: WorkspaceTemplate }>(
+    `/api/workspace-templates/${id}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+    { context: 'templates' }
+  );
+}
+
+export function deleteWorkspaceTemplate(id: number): Promise<void> {
+  return request<void>(`/api/workspace-templates/${id}`, { method: 'DELETE' }, { context: 'templates' });
 }

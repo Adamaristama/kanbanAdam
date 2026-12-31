@@ -31,11 +31,13 @@ import {
   type Workspace,
 } from '../lib/types';
 import { useOnline } from '../hooks/useOnline';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { TaskCard } from './TaskCard';
 import { TaskFormDialog } from './TaskFormDialog';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { LabelManagerDialog } from './LabelManagerDialog';
-import { ColumnManagerDialog } from './ColumnManagerDialog';
+import { BoardSettingsDialog, type BoardSettingsTab } from './BoardSettingsDialog';
+import { CalendarView } from './CalendarView';
 import { ArchiveView } from './ArchiveView';
 import { DeleteConfirmDialog } from './DeleteConfirmDialog';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -43,6 +45,7 @@ import {
   ArchiveIcon,
   BoardIcon,
   BrandMarkIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -54,12 +57,21 @@ import {
   PlusIcon,
   SearchEmptyIcon,
   SearchIcon,
+  SettingsIcon,
   TagIcon,
   TrashIcon,
 } from './Icons';
+import type { CardTemplate, WorkspaceTemplate } from '../lib/types';
 
-type CreateDialogState = { columnId: number } | null;
-type ViewMode = 'board' | 'archive';
+type CreateDialogState = { columnId: number; template?: CardTemplate; dueDate?: string } | null;
+type ViewMode = 'board' | 'calendar' | 'archive';
+
+function initialViewFromUrl(): ViewMode {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  if (tab === 'calendar') return 'calendar';
+  if (tab === 'archive') return 'archive';
+  return 'board';
+}
 
 const EMPTY_COUNTS: TaskCounts = { semua: 0, tinggi: 0, sedang: 0, rendah: 0 };
 const WS_DELETE_ERROR =
@@ -139,14 +151,17 @@ interface BoardPageProps {
 export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPageProps) {
   const queryClient = useQueryClient();
   const online = useOnline();
+  const isMobile = useIsMobile();
   const [q, setQ] = useState('');
   const [priority, setPriority] = useState<'' | TaskPriority>('');
   const [labelId, setLabelId] = useState<number | null>(null);
-  const [view, setView] = useState<ViewMode>('board');
+  const [view, setView] = useState<ViewMode>(initialViewFromUrl);
   const [dialogState, setDialogState] = useState<CreateDialogState>(null);
   const [detailTaskId, setDetailTaskId] = useState<number | null>(null);
   const [labelManagerOpen, setLabelManagerOpen] = useState(false);
-  const [columnManagerOpen, setColumnManagerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<BoardSettingsTab>('columns');
+  const [workspaceAddTemplate, setWorkspaceAddTemplate] = useState<WorkspaceTemplate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [workspaceParam, setWorkspaceParam] = useState<string | null>(
@@ -204,7 +219,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       setQ('');
       setPriority('');
       setLabelId(null);
-      setView('board');
+      setView(initialViewFromUrl());
       setActionMessage(null);
     };
     window.addEventListener('popstate', sync);
@@ -236,7 +251,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const tasksQuery = useQuery({
     queryKey: ['tasks', activeWorkspaceId, trimmedQ, priority, labelId],
     queryFn: () => listTasks(activeWorkspaceId ?? 0, trimmedQ, priority, labelId, false),
-    enabled: activeWorkspaceId !== null && view === 'board',
+    enabled: activeWorkspaceId !== null && (view === 'board' || view === 'calendar'),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === activeWorkspaceId ? previousData : undefined,
   });
@@ -371,7 +386,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     dragState !== null ||
     view !== 'board';
   const anySheetOpen =
-    workspaceSheetOpen || filterSheetOpen || labelManagerOpen || columnManagerOpen || detailTaskId !== null;
+    workspaceSheetOpen ||
+    filterSheetOpen ||
+    labelManagerOpen ||
+    settingsOpen ||
+    detailTaskId !== null;
   const firstColumnId = columns[0]?.id ?? null;
   const totalTasks = activeWorkspace?.task_count ?? 0;
   const activeLabel = labelId !== null ? labels.find((label) => label.id === labelId) ?? null : null;
@@ -380,17 +399,26 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     return serverCounts[value === '' ? 'semua' : value];
   }
 
+  function changeView(next: ViewMode) {
+    setView(next);
+    const url = new URL(window.location.href);
+    if (next === 'board') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', next);
+    window.history.replaceState({}, '', url.toString());
+  }
+
   function selectWorkspace(id: number) {
     setQ('');
     setPriority('');
     setLabelId(null);
-    setView('board');
     setActionMessage(null);
     setWorkspaceSheetError(null);
     setWorkspaceParam(String(id));
     const url = new URL(window.location.href);
     url.searchParams.set('workspace', String(id));
+    url.searchParams.delete('tab');
     window.history.replaceState({}, '', url.toString());
+    setView('board');
     setWorkspaceSheetOpen(false);
   }
 
@@ -402,7 +430,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   }
 
   function openArchive() {
-    setView('archive');
+    changeView('archive');
     setWorkspaceSheetOpen(false);
     setFilterSheetOpen(false);
     setActionMessage(null);
@@ -414,10 +442,32 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     setLabelManagerOpen(true);
   }
 
-  function openColumns() {
+  function openSettings(tab: BoardSettingsTab) {
     setWorkspaceSheetOpen(false);
     setFilterSheetOpen(false);
-    setColumnManagerOpen(true);
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }
+
+  function openColumns() {
+    openSettings('columns');
+  }
+
+  function openTemplates() {
+    openSettings('templates');
+  }
+
+  function handleUseCardTemplate(template: CardTemplate) {
+    setSettingsOpen(false);
+    if (firstColumnId !== null) {
+      setDialogState({ columnId: firstColumnId, template });
+    }
+  }
+
+  function handleUseWorkspaceTemplate(template: WorkspaceTemplate) {
+    setSettingsOpen(false);
+    setWorkspaceAddTemplate(template);
+    if (isMobile) setWorkspaceSheetOpen(true);
   }
 
   async function refreshAfter404() {
@@ -445,9 +495,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     }
   }
 
-  async function handleAddWorkspace(name: string) {
+  async function handleAddWorkspace(name: string, templateId?: number) {
     try {
-      const result = await createWorkspaceMutation.mutateAsync({ name });
+      const input = templateId ? { name, template_id: templateId } : { name };
+      const result = await createWorkspaceMutation.mutateAsync(input);
       await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
       selectWorkspace(result.item.id);
     } catch (err) {
@@ -947,6 +998,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onOpenArchive: openArchive,
     onOpenLabels: openLabels,
     onOpenColumns: openColumns,
+    onOpenTemplates: openTemplates,
+  };
+  const activeAddTemplateProps = {
+    addTemplate: workspaceAddTemplate,
+    onAddTemplateConsumed: () => setWorkspaceAddTemplate(null),
   };
 
   return (
@@ -976,9 +1032,26 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           <span>Tambah Tugas</span>
         </button>
 
-        <WorkspacePanel variant="desktop" {...workspacePanelProps} />
+        <WorkspacePanel
+          variant="desktop"
+          {...workspacePanelProps}
+          {...(isMobile ? {} : activeAddTemplateProps)}
+        />
 
-        <div className="sidebar-archive-wrap">
+        <div className="sidebar-utility-group">
+          <button
+            type="button"
+            className="sidebar-settings-btn"
+            aria-expanded={settingsOpen}
+            onClick={openColumns}
+            disabled={!online || activeWorkspaceId === null}
+          >
+            <span className="sidebar-settings-label">
+              <SettingsIcon size={15} />
+              <span>Atur Papan</span>
+            </span>
+            <span className="sidebar-settings-sub">Kolom &amp; Template</span>
+          </button>
           <button
             type="button"
             className="sidebar-archive-btn"
@@ -1010,19 +1083,49 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         <header className="topbar-desktop">
           <div className="topbar-row">
             <div className="page-heading">
-              <p className="page-kicker">{view === 'archive' ? 'Arsip Tugas' : 'Papan Tugas'}</p>
+              <p className="page-kicker">
+                {view === 'archive'
+                  ? 'Arsip Tugas'
+                  : view === 'calendar'
+                    ? 'Kalender Deadline'
+                    : 'Papan Tugas'}
+              </p>
               <h1 className="page-title">{activeWorkspace?.name ?? 'Papan Tugas'}</h1>
             </div>
-            <div className="topbar-actions">
+            <div className="topbar-actions topbar-actions-group">
+              <div className="view-segmented" role="tablist" aria-label="Tampilan papan desktop">
+                <button
+                  type="button"
+                  className="view-seg-btn"
+                  role="tab"
+                  aria-selected={view === 'board'}
+                  aria-pressed={view === 'board'}
+                  onClick={() => changeView('board')}
+                >
+                  <BoardIcon size={14} />
+                  <span>Papan</span>
+                </button>
+                <button
+                  type="button"
+                  className="view-seg-btn"
+                  role="tab"
+                  aria-selected={view === 'calendar'}
+                  aria-pressed={view === 'calendar'}
+                  onClick={() => changeView('calendar')}
+                >
+                  <CalendarIcon size={14} />
+                  <span>Kalender</span>
+                </button>
+              </div>
               <span className="page-meta tabular-nums">{totalTasks} tugas</span>
               <button
                 type="button"
-                className="btn-secondary btn-compact"
+                className="btn-board-settings"
                 onClick={openColumns}
                 disabled={!online || activeWorkspaceId === null}
               >
-                <BoardIcon size={14} />
-                <span>Kelola Kolom</span>
+                <SettingsIcon size={14} />
+                <span>Atur Papan</span>
               </button>
               <button type="button" className="btn-secondary btn-compact" onClick={openLabels} disabled={!online}>
                 <TagIcon size={14} />
@@ -1030,7 +1133,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               </button>
             </div>
           </div>
-          {view === 'board' && (
+          {view !== 'archive' && (
             <div className="toolbar topbar-filters-row" role="search">
               <div className="search-field">
                 <label className="sr-only" htmlFor="search-desktop">
@@ -1100,7 +1203,33 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               </button>
             </div>
           </div>
-          {view === 'board' && (
+          <div className="mobile-toggle-row">
+            <div className="view-segmented" role="tablist" aria-label="Tampilan papan mobile">
+              <button
+                type="button"
+                className="view-seg-btn"
+                role="tab"
+                aria-selected={view === 'board'}
+                aria-pressed={view === 'board'}
+                onClick={() => changeView('board')}
+              >
+                <BoardIcon size={14} />
+                <span>Papan</span>
+              </button>
+              <button
+                type="button"
+                className="view-seg-btn"
+                role="tab"
+                aria-selected={view === 'calendar'}
+                aria-pressed={view === 'calendar'}
+                onClick={() => changeView('calendar')}
+              >
+                <CalendarIcon size={14} />
+                <span>Kalender</span>
+              </button>
+            </div>
+          </div>
+          {view !== 'archive' && (
             <>
               <div className="mobile-search-row">
                 <div className="search-field">
@@ -1195,7 +1324,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               error={archiveError}
               offline={!online}
               busy={restoreMutation.isPending || deleteMutation.isPending}
-              onBack={() => setView('board')}
+              onBack={() => changeView('board')}
               onRetry={() => archiveQuery.refetch()}
               onOpenDetail={(task) => setDetailTaskId(task.id)}
               onRestore={(task) => void handleRestore(task)}
@@ -1238,7 +1367,19 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                 </div>
               )}
 
-              {tasksQuery.data && columnsQuery.isSuccess && isFiltered && items.length === 0 ? (
+              {view === 'calendar' && tasksQuery.data && columnsQuery.isSuccess ? (
+                <CalendarView
+                  tasks={items}
+                  offline={!online}
+                  canAddTask={firstColumnId !== null}
+                  onOpenTask={(task) => setDetailTaskId(task.id)}
+                  onAddTask={(dueDate) => {
+                    if (firstColumnId !== null) {
+                      setDialogState({ columnId: firstColumnId, dueDate });
+                    }
+                  }}
+                />
+              ) : tasksQuery.data && columnsQuery.isSuccess && isFiltered && items.length === 0 ? (
                 <div className="board-empty">
                   <div className="board-empty-icon" aria-hidden="true">
                     <SearchEmptyIcon size={22} />
@@ -1372,7 +1513,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           className="bottom-nav-item"
           aria-current={!anySheetOpen && view === 'board' ? 'page' : undefined}
           onClick={() => {
-            setView('board');
+            changeView('board');
             setWorkspaceSheetOpen(false);
             setFilterSheetOpen(false);
           }}
@@ -1434,13 +1575,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
       {dialogState && firstColumnId !== null && (
         <TaskFormDialog
-          key={`create-${dialogState.columnId}`}
+          key={`create-${dialogState.columnId}-${dialogState.template?.id ?? 'none'}-${dialogState.dueDate ?? ''}`}
           open
           defaultColumnId={dialogState.columnId}
           columns={columns}
           workspaceName={activeWorkspace?.name ?? ''}
           labels={labels}
           offline={!online}
+          initialTemplate={dialogState.template ?? null}
+          defaultDueDate={dialogState.dueDate ?? ''}
           onClose={() => setDialogState(null)}
           onSubmit={handleFormSubmit}
         />
@@ -1474,13 +1617,16 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         }}
       />
 
-      <ColumnManagerDialog
-        open={columnManagerOpen}
+      <BoardSettingsDialog
+        open={settingsOpen}
+        initialTab={settingsTab}
         workspaceId={activeWorkspaceId}
         workspaceName={activeWorkspace?.name ?? ''}
         columns={columns}
         offline={!online}
-        onClose={() => setColumnManagerOpen(false)}
+        onClose={() => setSettingsOpen(false)}
+        onUseCardTemplate={handleUseCardTemplate}
+        onUseWorkspaceTemplate={handleUseWorkspaceTemplate}
       />
 
       <DeleteConfirmDialog
@@ -1523,7 +1669,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   {workspaceSheetError}
                 </p>
               )}
-              <WorkspacePanel variant="sheet" {...workspacePanelProps} />
+              <WorkspacePanel
+                variant="sheet"
+                {...workspacePanelProps}
+                {...(isMobile ? activeAddTemplateProps : {})}
+              />
             </div>
           </Dialog.Content>
         </Dialog.Portal>

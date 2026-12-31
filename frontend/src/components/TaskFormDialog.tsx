@@ -1,10 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ApiError } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { ApiError, listCardTemplates } from '../lib/api';
 import { useIsMobile } from '../hooks/useIsMobile';
 import {
   PRIORITY_LABEL,
   PRIORITY_ORDER,
+  type CardTemplate,
   type Column,
   type Label,
   type TaskInput,
@@ -19,8 +21,21 @@ interface TaskFormDialogProps {
   workspaceName?: string;
   labels?: Label[];
   offline: boolean;
+  initialTemplate?: CardTemplate | null;
+  defaultDueDate?: string;
   onClose: () => void;
   onSubmit: (input: TaskInput) => Promise<void>;
+}
+
+const TASK_TITLE_MAX = 160;
+const CHECKLIST_ITEM_MAX = 200;
+const CHECKLIST_MAX = 50;
+
+function truncatedTemplateTitle(template: CardTemplate): { title: string; truncated: boolean } {
+  if (template.default_title.length <= TASK_TITLE_MAX) {
+    return { title: template.default_title, truncated: false };
+  }
+  return { title: template.default_title.slice(0, TASK_TITLE_MAX), truncated: true };
 }
 
 export function TaskFormDialog({
@@ -30,24 +45,61 @@ export function TaskFormDialog({
   workspaceName,
   labels = [],
   offline,
+  initialTemplate = null,
+  defaultDueDate = '',
   onClose,
   onSubmit,
 }: TaskFormDialogProps) {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const initialTitle = initialTemplate ? truncatedTemplateTitle(initialTemplate) : null;
+  const [title, setTitle] = useState(initialTitle?.title ?? '');
+  const [description, setDescription] = useState(initialTemplate?.description ?? '');
   const [columnId, setColumnId] = useState(defaultColumnId);
-  const [priority, setPriority] = useState<TaskPriority>('sedang');
+  const [priority, setPriority] = useState<TaskPriority>(initialTemplate?.priority ?? 'sedang');
   const [startDate, setStartDate] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [dueDate, setDueDate] = useState(defaultDueDate);
   const [labelIds, setLabelIds] = useState<number[]>([]);
+  const [checklist, setChecklist] = useState<string[]>(() =>
+    initialTemplate ? [...initialTemplate.checklist_items] : []
+  );
+  const [templateId, setTemplateId] = useState(initialTemplate ? String(initialTemplate.id) : '');
+  const [templateNotice, setTemplateNotice] = useState<string | null>(
+    initialTitle?.truncated
+      ? 'Judul default template dipotong menjadi 160 karakter karena batas judul tugas.'
+      : null
+  );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const isMobile = useIsMobile();
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const templatesQuery = useQuery({
+    queryKey: ['card-templates'],
+    queryFn: listCardTemplates,
+    enabled: open,
+  });
+  const templates = templatesQuery.data ?? [];
 
   function focusTitleInput(event: Event) {
     event.preventDefault();
     titleInputRef.current?.focus();
+  }
+
+  function applyTemplate(template: CardTemplate | null) {
+    if (!template) {
+      setTemplateId('');
+      setTemplateNotice(null);
+      return;
+    }
+    const nextTitle = truncatedTemplateTitle(template);
+    setTemplateId(String(template.id));
+    setTitle(nextTitle.title);
+    setDescription(template.description);
+    setPriority(template.priority);
+    setChecklist([...template.checklist_items]);
+    setTemplateNotice(
+      nextTitle.truncated
+        ? 'Judul default template dipotong menjadi 160 karakter karena batas judul tugas.'
+        : null
+    );
   }
 
   function toggleLabel(id: number) {
@@ -73,6 +125,15 @@ export function TaskFormDialog({
       setError('Tanggal mulai tidak boleh lebih besar dari tanggal target.');
       return;
     }
+    const checklistItems = checklist.map((item) => item.trim()).filter((item) => item.length > 0);
+    if (checklistItems.length > CHECKLIST_MAX) {
+      setError('Checklist awal maksimal 50 item.');
+      return;
+    }
+    if (checklistItems.some((item) => item.length > CHECKLIST_ITEM_MAX)) {
+      setError('Item checklist maksimal 200 karakter.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
@@ -84,6 +145,7 @@ export function TaskFormDialog({
         start_date: startDate ? startDate : null,
         due_date: dueDate ? dueDate : null,
         label_ids: labelIds,
+        ...(checklistItems.length > 0 ? { checklist_items: checklistItems } : {}),
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan tugas. Coba lagi.');
@@ -150,6 +212,82 @@ export function TaskFormDialog({
     />
   );
 
+  const templateShortcut = (
+    <div className="template-shortcut-bar">
+      <label className="template-shortcut-label" htmlFor={isMobile ? 'sheet-template-select' : 'modal-template-select'}>
+        Pakai Template
+      </label>
+      <select
+        className="select template-shortcut-select"
+        id={isMobile ? 'sheet-template-select' : 'modal-template-select'}
+        aria-label="Pakai Template Kartu"
+        value={templateId}
+        onChange={(event) => {
+          const selected = templates.find((template) => String(template.id) === event.target.value) ?? null;
+          applyTemplate(selected);
+        }}
+        disabled={submitting || offline}
+      >
+        <option value="">Pilih template kartu...</option>
+        {templates.map((template) => (
+          <option key={template.id} value={template.id}>
+            {template.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const templateNoticeNode = templateNotice ? (
+    <p className="template-preview" role="status">
+      {templateNotice}
+    </p>
+  ) : null;
+
+  const checklistEditor = checklist.length > 0 ? (
+    <div className="template-checklist-editor">
+      <span className="field-label">Checklist Awal</span>
+      <div className="template-checklist-rows">
+        {checklist.map((item, index) => (
+          <div className="template-checklist-row" key={index}>
+            <input
+              className="input"
+              type="text"
+              maxLength={CHECKLIST_ITEM_MAX}
+              aria-label={`Item checklist ${index + 1}`}
+              value={item}
+              onChange={(event) =>
+                setChecklist((current) =>
+                  current.map((entry, entryIndex) => (entryIndex === index ? event.target.value : entry))
+                )
+              }
+              disabled={submitting}
+            />
+            <button
+              type="button"
+              className="btn-mini danger"
+              aria-label={`Hapus item checklist ${index + 1}`}
+              onClick={() => setChecklist((current) => current.filter((_, entryIndex) => entryIndex !== index))}
+              disabled={submitting}
+            >
+              Hapus
+            </button>
+          </div>
+        ))}
+      </div>
+      {checklist.length < CHECKLIST_MAX && (
+        <button
+          type="button"
+          className="btn-mini"
+          onClick={() => setChecklist((current) => [...current, ''])}
+          disabled={submitting}
+        >
+          + Tambah Item Checklist
+        </button>
+      )}
+    </div>
+  ) : null;
+
   const labelPicker = labels.length > 0 ? (
     <div className="label-picker" role="group" aria-label="Pilih label">
       {labels.map((label) => {
@@ -207,6 +345,8 @@ export function TaskFormDialog({
             </Dialog.Description>
             <form id="sheet-task-form" onSubmit={handleSubmit} noValidate>
               <div className="sheet-body">
+                {templateShortcut}
+                {templateNoticeNode}
                 <label className="sr-only" htmlFor="sheet-task-title">
                   Judul tugas
                 </label>
@@ -255,6 +395,7 @@ export function TaskFormDialog({
                     {dueInput}
                   </div>
                 </div>
+                {checklistEditor}
                 {labelPicker}
                 {error && (
                   <p className="field-error" role="alert">
@@ -287,6 +428,8 @@ export function TaskFormDialog({
             </Dialog.Description>
             <form id="modal-task-form" onSubmit={handleSubmit} noValidate>
               <div className="modal-body">
+                {templateShortcut}
+                {templateNoticeNode}
                 <div className="field">
                   <label htmlFor="task-title">Judul tugas</label>
                   <input
@@ -337,6 +480,7 @@ export function TaskFormDialog({
                     {dueInput}
                   </div>
                 </div>
+                {checklistEditor && <div className="field">{checklistEditor}</div>}
                 {labels.length > 0 && (
                   <div className="field">
                     <span className="field-label">Label</span>
