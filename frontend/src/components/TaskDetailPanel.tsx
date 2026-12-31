@@ -12,16 +12,20 @@ import {
   deleteAttachment,
   deleteChecklistItem,
   getTask,
+  patchTaskCustomFields,
   restoreTask,
   updateChecklistItem,
   updateTask,
 } from '../lib/api';
 import { dueBadge, formatDateTimeWIB } from '../lib/date';
+import { isValidAngka } from '../lib/customFields';
 import {
+  CUSTOM_FIELD_TYPE_LABEL,
   PRIORITY_LABEL,
   PRIORITY_ORDER,
   type Attachment,
   type Column,
+  type CustomField,
   type Label,
   type Task,
   type TaskPriority,
@@ -34,11 +38,13 @@ interface TaskDetailPanelProps {
   workspaceName: string;
   columns: Column[];
   labels: Label[];
+  customFields?: CustomField[];
   offline: boolean;
   onClose: () => void;
   onNotFound: () => void;
   onRequestDelete: (task: Task) => void;
   onOpenLabels: () => void;
+  onOpenCustomFields?: () => void;
 }
 
 function attachmentLabel(attachment: Attachment): string {
@@ -70,11 +76,13 @@ export function TaskDetailPanel({
   workspaceName,
   columns,
   labels,
+  customFields = [],
   offline,
   onClose,
   onNotFound,
   onRequestDelete,
   onOpenLabels,
+  onOpenCustomFields,
 }: TaskDetailPanelProps) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
@@ -99,6 +107,8 @@ export function TaskDetailPanel({
   const [dateError, setDateError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [cfDrafts, setCfDrafts] = useState<Record<number, string>>({});
+  const [cfErrors, setCfErrors] = useState<Record<number, string>>({});
   const notFoundRef = useRef<number | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -112,7 +122,14 @@ export function TaskDetailPanel({
     setError(null);
     setEditingItemId(null);
     setAttachmentError(null);
-  }, [item?.id, item?.title, item?.description, item?.start_date, item?.due_date]);
+    const drafts: Record<number, string> = {};
+    for (const field of customFields) {
+      const saved = item.custom_field_values.find((value) => value.field_id === field.id);
+      drafts[field.id] = saved?.value ?? '';
+    }
+    setCfDrafts(drafts);
+    setCfErrors({});
+  }, [item?.id, item?.title, item?.description, item?.start_date, item?.due_date, customFields]);
 
   useEffect(() => {
     const err = detailQuery.error;
@@ -296,6 +313,58 @@ export function TaskDetailPanel({
     if (ok) onClose();
   }
 
+  function savedCfValue(field: CustomField): string {
+    if (!item) return '';
+    return item.custom_field_values.find((value) => value.field_id === field.id)?.value ?? '';
+  }
+
+  function cfValue(field: CustomField): string {
+    return cfDrafts[field.id] ?? savedCfValue(field);
+  }
+
+  async function saveCustomField(field: CustomField, overrideValue?: string) {
+    if (!item) return;
+    const key = `cf-${field.id}`;
+    const raw = overrideValue ?? cfDrafts[field.id] ?? savedCfValue(field);
+    if (field.field_type === 'angka') {
+      const trimmed = raw.trim();
+      if (trimmed !== '' && !isValidAngka(trimmed)) {
+        setCfErrors((prev) => ({ ...prev, [field.id]: 'Masukkan angka yang valid.' }));
+        return;
+      }
+    }
+    if (field.field_type === 'teks' && raw.trim().length > 500) {
+      setCfErrors((prev) => ({ ...prev, [field.id]: 'Nilai teks maksimal 500 karakter.' }));
+      return;
+    }
+    setCfErrors((prev) => ({ ...prev, [field.id]: '' }));
+    const value: string | boolean | null =
+      field.field_type === 'checkbox' ? raw === 'true' : raw.trim() === '' ? null : raw;
+    const ok = await run(key, () => patchTaskCustomFields(item.id, [{ field_id: field.id, value }]));
+    if (!ok) {
+      setCfDrafts((prev) => ({ ...prev, [field.id]: savedCfValue(field) }));
+    }
+  }
+
+  function handleCfChange(field: CustomField, value: string) {
+    setCfDrafts((prev) => ({ ...prev, [field.id]: value }));
+    if (field.field_type === 'angka') {
+      const trimmed = value.trim();
+      if (trimmed !== '' && !isValidAngka(trimmed)) {
+        setCfErrors((prev) => ({ ...prev, [field.id]: 'Masukkan angka yang valid.' }));
+      } else {
+        setCfErrors((prev) => ({ ...prev, [field.id]: '' }));
+      }
+    }
+  }
+
+  function handleCfBlur(field: CustomField) {
+    if (cfErrors[field.id]) return;
+    if (cfDrafts[field.id] === undefined) return;
+    if (cfDrafts[field.id] === savedCfValue(field)) return;
+    void saveCustomField(field);
+  }
+
   const activeLabelIds = new Set(item?.labels.map((label) => label.id) ?? []);
   const checklist = item?.checklist ?? [];
   const doneCount = checklist.filter((entry) => entry.is_done).length;
@@ -457,6 +526,128 @@ export function TaskDetailPanel({
               Simpan Deskripsi
             </button>
           </div>
+        </section>
+
+        <section className="detail-section" aria-label="Custom Field">
+          <div className="detail-section-head">
+            <h3 className="detail-section-title">Custom Field</h3>
+            <span className="char-counter">{workspaceName}</span>
+          </div>
+          {customFields.length === 0 ? (
+            <div className="detail-cf-empty">
+              <span>Belum ada custom field.</span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={onOpenCustomFields}
+                disabled={!onOpenCustomFields}
+              >
+                Atur Custom Field
+              </button>
+            </div>
+          ) : (
+            <div className="detail-cf-grid">
+              {customFields.map((field) => {
+                const inputId = `detail-cf-${field.id}`;
+                const current = cfValue(field);
+                const fieldError = cfErrors[field.id] ?? '';
+                const disabled = offline || pending !== null;
+                return (
+                  <div key={field.id} className="detail-cf-field" data-custom-field-input={field.id}>
+                    <label className="detail-cf-label" htmlFor={inputId}>
+                      <span>{field.name}</span>
+                      <span className="cf-type-badge">{CUSTOM_FIELD_TYPE_LABEL[field.field_type]}</span>
+                    </label>
+                    {field.field_type === 'teks' && (
+                      <input
+                        id={inputId}
+                        className="input"
+                        type="text"
+                        maxLength={500}
+                        aria-label={field.name}
+                        value={current}
+                        disabled={disabled}
+                        onChange={(event) => handleCfChange(field, event.target.value)}
+                        onBlur={() => handleCfBlur(field)}
+                      />
+                    )}
+                    {field.field_type === 'angka' && (
+                      <div className="cf-input-prefix-wrap">
+                        {field.prefix && <span className="cf-prefix">{field.prefix}</span>}
+                        <input
+                          id={inputId}
+                          className="input tabular-nums"
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={field.name}
+                          aria-invalid={fieldError ? true : undefined}
+                          value={current}
+                          disabled={disabled}
+                          onChange={(event) => handleCfChange(field, event.target.value)}
+                          onBlur={() => handleCfBlur(field)}
+                        />
+                      </div>
+                    )}
+                    {field.field_type === 'tanggal' && (
+                      <input
+                        id={inputId}
+                        className="input"
+                        type="date"
+                        aria-label={field.name}
+                        value={current}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          setCfDrafts((prev) => ({ ...prev, [field.id]: event.target.value }));
+                          void saveCustomField(field, event.target.value);
+                        }}
+                      />
+                    )}
+                    {field.field_type === 'pilihan' && (
+                      <select
+                        id={inputId}
+                        className="select"
+                        aria-label={field.name}
+                        value={current}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          setCfDrafts((prev) => ({ ...prev, [field.id]: event.target.value }));
+                          void saveCustomField(field, event.target.value);
+                        }}
+                      >
+                        <option value="">Pilih...</option>
+                        {field.options.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {field.field_type === 'checkbox' && (
+                      <label className="detail-cf-check" htmlFor={inputId}>
+                        <input
+                          id={inputId}
+                          type="checkbox"
+                          checked={current === 'true'}
+                          disabled={disabled}
+                          onChange={(event) => {
+                            const next = event.target.checked ? 'true' : '';
+                            setCfDrafts((prev) => ({ ...prev, [field.id]: next }));
+                            void saveCustomField(field, next);
+                          }}
+                        />
+                        <span>{field.name}</span>
+                      </label>
+                    )}
+                    {fieldError && (
+                      <p className="inline-error" role="alert">
+                        {fieldError}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <section className="detail-section" aria-label="Checklist">

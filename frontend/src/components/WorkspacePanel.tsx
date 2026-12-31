@@ -19,6 +19,7 @@ interface WorkspacePanelProps {
   onOpenLabels?: () => void;
   onOpenColumns?: () => void;
   onOpenTemplates?: () => void;
+  onOpenCustomFields?: () => void;
   addTemplate?: WorkspaceTemplate | null;
   onAddTemplateConsumed?: () => void;
 }
@@ -56,6 +57,7 @@ export function WorkspacePanel({
   onOpenLabels,
   onOpenColumns,
   onOpenTemplates,
+  onOpenCustomFields,
   addTemplate = null,
   onAddTemplateConsumed,
 }: WorkspacePanelProps) {
@@ -135,21 +137,28 @@ export function WorkspacePanel({
     templateId !== '' ? templates.find((template) => String(template.id) === templateId) ?? null : null;
   const templatePreview = selectedTemplate ? (
     <div className="template-preview">
-      <span>Kolom yang akan dibuat:</span>
-      <span className="template-col-chips">
-        {selectedTemplate.columns.map((column, index) => (
-          <span
-            key={`${column.name}-${index}`}
-            className={`template-col-chip${column.is_done ? ' is-done' : ''}`}
-          >
-            {column.name}
-          </span>
-        ))}
+      <span>
+        Kolom:{' '}
+        <span className="template-col-chips">
+          {selectedTemplate.columns.map((column, index) => (
+            <span
+              key={`${column.name}-${index}`}
+              className={`template-col-chip${column.is_done ? ' is-done' : ''}`}
+            >
+              {column.name}
+            </span>
+          ))}
+        </span>
+      </span>
+      <span>
+        {selectedTemplate.custom_fields?.length ?? 0} custom field akan dibuat.
       </span>
     </div>
   ) : (
     <div className="template-preview">
-      <span>Workspace kosong: 3 kolom awal (Belum, Berjalan, Selesai).</span>
+      <span>
+        Workspace kosong: 3 kolom awal (Belum, Berjalan, Selesai) tanpa custom field.
+      </span>
     </div>
   );
 
@@ -313,6 +322,15 @@ export function WorkspacePanel({
         >
           <TemplateIcon size={16} />
           <span>Template</span>
+        </button>
+        <button
+          type="button"
+          className="sheet-shortcut-btn"
+          onClick={onOpenCustomFields}
+          disabled={!onOpenCustomFields || activeId === null}
+        >
+          <TemplateIcon size={16} />
+          <span>Custom Field</span>
         </button>
         <button
           type="button"

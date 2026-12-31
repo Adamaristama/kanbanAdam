@@ -9,10 +9,15 @@ import type {
   Column,
   ColumnInput,
   ColumnPatch,
+  CustomField,
+  CustomFieldInput,
+  CustomFieldPatch,
+  CustomFieldValueInput,
   Label,
   LabelInput,
   Task,
   TaskCreateInput,
+  TaskCustomFieldValue,
   TaskDetail,
   TaskListResponse,
   TaskPatch,
@@ -32,6 +37,7 @@ type ApiContext =
   | 'columns'
   | 'labels'
   | 'templates'
+  | 'custom-fields'
   | 'generic';
 
 export class ApiError extends Error {
@@ -65,6 +71,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'workspaces') return 'Workspace tidak ditemukan.';
     if (context === 'columns') return 'Kolom tidak ditemukan.';
     if (context === 'labels') return 'Label tidak ditemukan.';
+    if (context === 'custom-fields') return 'Custom field tidak ditemukan.';
     if (context === 'templates') return 'Template tidak ditemukan.';
     return 'Data tidak ditemukan.';
   }
@@ -74,6 +81,7 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'workspaces') return 'Data workspace tidak valid.';
     if (context === 'columns') return 'Data kolom tidak valid.';
     if (context === 'labels') return 'Data label tidak valid.';
+    if (context === 'custom-fields') return 'Data custom field tidak valid.';
     if (context === 'templates') return 'Data template tidak valid.';
     return 'Permintaan tidak valid.';
   }
@@ -406,4 +414,52 @@ export function updateWorkspaceTemplate(
 
 export function deleteWorkspaceTemplate(id: number): Promise<void> {
   return request<void>(`/api/workspace-templates/${id}`, { method: 'DELETE' }, { context: 'templates' });
+}
+
+export async function listCustomFields(workspaceId: number): Promise<CustomField[]> {
+  const data = await request<{ items: CustomField[] }>(
+    `/api/workspaces/${workspaceId}/custom-fields`,
+    {},
+    { context: 'custom-fields' }
+  );
+  return data.items;
+}
+
+export function createCustomField(workspaceId: number, input: CustomFieldInput): Promise<{ item: CustomField }> {
+  return request<{ item: CustomField }>(
+    `/api/workspaces/${workspaceId}/custom-fields`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { context: 'custom-fields' }
+  );
+}
+
+export function updateCustomField(id: number, patch: CustomFieldPatch): Promise<{ item: CustomField }> {
+  return request<{ item: CustomField }>(
+    `/api/custom-fields/${id}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+    { context: 'custom-fields' }
+  );
+}
+
+export function reorderCustomFields(workspaceId: number, fieldIds: number[]): Promise<{ items: CustomField[] }> {
+  return request<{ items: CustomField[] }>(
+    `/api/workspaces/${workspaceId}/custom-fields/reorder`,
+    { method: 'POST', body: JSON.stringify({ field_ids: fieldIds }) },
+    { context: 'custom-fields' }
+  );
+}
+
+export function deleteCustomField(id: number): Promise<void> {
+  return request<void>(`/api/custom-fields/${id}`, { method: 'DELETE' }, { context: 'custom-fields' });
+}
+
+export function patchTaskCustomFields(
+  taskId: number,
+  values: CustomFieldValueInput[]
+): Promise<{ items: TaskCustomFieldValue[] }> {
+  return request<{ items: TaskCustomFieldValue[] }>(
+    `/api/tasks/${taskId}/custom-fields`,
+    { method: 'PATCH', body: JSON.stringify({ values }) },
+    { context: 'tasks' }
+  );
 }

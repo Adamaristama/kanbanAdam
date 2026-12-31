@@ -55,6 +55,7 @@ function builtinWorkspaceTemplates(): WorkspaceTemplate[] {
         { name: 'Berjalan', is_done: false },
         { name: 'Selesai', is_done: true },
       ],
+      custom_fields: [],
     },
     {
       id: 2,
@@ -66,6 +67,20 @@ function builtinWorkspaceTemplates(): WorkspaceTemplate[] {
         { name: 'Menunggu Klien', is_done: false },
         { name: 'Selesai', is_done: true },
       ],
+      custom_fields: [
+        { name: 'Klien', field_type: 'teks', prefix: '', options: [], show_on_card: true },
+        { name: 'Nilai Proyek', field_type: 'angka', prefix: 'Rp', options: [], show_on_card: true },
+        {
+          name: 'Status Pembayaran',
+          field_type: 'pilihan',
+          prefix: '',
+          options: ['Belum Bayar', 'DP', 'Lunas'],
+          show_on_card: true,
+        },
+        { name: 'Nomor WhatsApp', field_type: 'teks', prefix: '', options: [], show_on_card: false },
+        { name: 'Tanggal Kickoff', field_type: 'tanggal', prefix: '', options: [], show_on_card: false },
+        { name: 'Kontrak Ditandatangani', field_type: 'checkbox', prefix: '', options: [], show_on_card: false },
+      ],
     },
     {
       id: 3,
@@ -76,6 +91,16 @@ function builtinWorkspaceTemplates(): WorkspaceTemplate[] {
         { name: 'Naskah', is_done: false },
         { name: 'Produksi', is_done: false },
         { name: 'Tayang', is_done: true },
+      ],
+      custom_fields: [
+        {
+          name: 'Kanal',
+          field_type: 'pilihan',
+          prefix: '',
+          options: ['Blog', 'Video', 'Media Sosial'],
+          show_on_card: true,
+        },
+        { name: 'Jadwal Tayang', field_type: 'tanggal', prefix: '', options: [], show_on_card: true },
       ],
     },
   ];
@@ -175,6 +200,9 @@ function createBackend(options: BackendOptions = {}) {
 
     const labelsMatch = path.match(/^\/api\/workspaces\/(\d+)\/labels$/);
     if (labelsMatch && method === 'GET') return jsonResponse({ items: [] });
+
+    const customFieldsMatch = path.match(/^\/api\/workspaces\/(\d+)\/custom-fields$/);
+    if (customFieldsMatch && method === 'GET') return jsonResponse({ items: [] });
 
     const columnsMatch = path.match(/^\/api\/workspaces\/(\d+)\/columns$/);
     if (columnsMatch && method === 'GET') {
@@ -290,6 +318,7 @@ function createBackend(options: BackendOptions = {}) {
         name: String(body.name),
         is_builtin: false,
         columns: (body.columns as WorkspaceTemplate['columns']) ?? [],
+        custom_fields: (body.custom_fields as WorkspaceTemplate['custom_fields']) ?? [],
       };
       workspaceTemplates.push(created);
       return jsonResponse({ item: created }, 201);
@@ -304,6 +333,9 @@ function createBackend(options: BackendOptions = {}) {
         const body = requestBody(init);
         if (typeof body.name === 'string') target.name = body.name;
         if (Array.isArray(body.columns)) target.columns = body.columns as WorkspaceTemplate['columns'];
+        if (Array.isArray(body.custom_fields)) {
+          target.custom_fields = body.custom_fields as WorkspaceTemplate['custom_fields'];
+        }
         return jsonResponse({ item: target });
       }
       if (method === 'DELETE') {
@@ -349,7 +381,7 @@ describe('template kartu & workspace 4C', () => {
     setPath('/');
   });
 
-  it('Atur Papan hanya punya 2 tab tanpa Custom Field; preset read-only; CRUD template kartu', async () => {
+  it('Atur Papan punya 3 tab penuh; preset read-only; CRUD template kartu', async () => {
     const user = userEvent.setup();
     const backend = createBackend({
       cardTemplates: [
@@ -369,19 +401,21 @@ describe('template kartu & workspace 4C', () => {
     await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
     expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Kelola Kolom', 'Template']);
-    expect(screen.queryByText(/Custom Field/i)).not.toBeInTheDocument();
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Kelola Kolom', 'Template', 'Custom Field']);
 
     await user.click(screen.getByRole('tab', { name: 'Template' }));
     expect(await screen.findByText('Template Kartu (Global)')).toBeInTheDocument();
     expect(screen.getByText('Template Workspace')).toBeInTheDocument();
+    expect(document.querySelector('.sidebar-settings-sub')?.textContent).toBe(
+      'Kolom, Template, Field'
+    );
 
     const presetCard = document.querySelector('[data-ws-template="1"]') as HTMLElement;
     expect(within(presetCard).getByText('Preset Bawaan')).toBeInTheDocument();
     expect(within(presetCard).queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
     expect(within(presetCard).queryByRole('button', { name: 'Hapus' })).not.toBeInTheDocument();
     expect(within(presetCard).getByRole('button', { name: 'Pakai Template' })).toBeInTheDocument();
-    expect(within(presetCard).getByText('Selesai (Selesai)')).toHaveClass('is-done');
+    expect(within(presetCard).getByText('Selesai')).toHaveClass('is-done');
 
     const card = document.querySelector('[data-card-template="1"]') as HTMLElement;
     expect(within(card).getByText('Judul default: Siapkan onboarding klien')).toBeInTheDocument();
@@ -437,6 +471,7 @@ describe('template kartu & workspace 4C', () => {
             { name: 'Ide', is_done: false },
             { name: 'Tayang', is_done: true },
           ],
+          custom_fields: [],
         },
       ],
     });
@@ -469,6 +504,7 @@ describe('template kartu & workspace 4C', () => {
         { name: 'Dikerjakan', is_done: false },
         { name: 'Selesai', is_done: true },
       ],
+      custom_fields: [],
     });
     expect(await screen.findByText('Template Studio')).toBeInTheDocument();
 
@@ -905,7 +941,7 @@ describe('kalender deadline 4C', () => {
     }
   });
 
-  it('mobile: shortcut Workspace Sheet membuka Atur Papan tab Kelola Kolom dan Template', async () => {
+  it('mobile: shortcut Workspace Sheet membuka Atur Papan tab Kelola Kolom, Template, dan Custom Field', async () => {
     const restore = setMobile(true);
     try {
       const user = userEvent.setup();
@@ -919,7 +955,6 @@ describe('kalender deadline 4C', () => {
       await user.click(screen.getByRole('button', { name: 'Kelola Kolom' }));
       expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Kelola Kolom' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.queryByText(/Custom Field/i)).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Tutup atur papan' }));
 
       await user.click(within(nav).getByRole('button', { name: 'Workspace' }));
@@ -927,6 +962,13 @@ describe('kalender deadline 4C', () => {
       await user.click(screen.getByRole('button', { name: 'Template' }));
       expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Template' })).toHaveAttribute('aria-selected', 'true');
+      await user.click(screen.getByRole('button', { name: 'Tutup atur papan' }));
+
+      await user.click(within(nav).getByRole('button', { name: 'Workspace' }));
+      await screen.findByRole('heading', { name: 'Workspace' });
+      await user.click(screen.getByRole('button', { name: 'Custom Field' }));
+      expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Custom Field' })).toHaveAttribute('aria-selected', 'true');
     } finally {
       restore();
     }

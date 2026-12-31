@@ -10,6 +10,7 @@ import {
   deleteTask,
   deleteWorkspace,
   listColumns,
+  listCustomFields,
   listLabels,
   listTasks,
   listWorkspaces,
@@ -241,6 +242,13 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   });
   const labels = labelsQuery.data ?? [];
 
+  const customFieldsQuery = useQuery({
+    queryKey: ['custom-fields', activeWorkspaceId],
+    queryFn: () => listCustomFields(activeWorkspaceId ?? 0),
+    enabled: activeWorkspaceId !== null,
+  });
+  const customFields = customFieldsQuery.data ?? [];
+
   useEffect(() => {
     if (labelId === null || !labelsQuery.isSuccess) return;
     if (!labels.some((label) => label.id === labelId)) {
@@ -471,6 +479,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
   function openTemplates() {
     openSettings('templates');
+  }
+
+  function openCustomFields() {
+    openSettings('custom-fields');
   }
 
   function handleUseCardTemplate(template: CardTemplate) {
@@ -878,6 +890,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             key={task.id}
             task={task}
             columns={columns}
+            customFields={customFields}
             disabled={controlsDisabled}
             dragDisabled={dragDisabled}
             orderIndex={index}
@@ -918,6 +931,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
           key={task.id}
           task={task}
           columns={columns}
+          customFields={customFields}
           disabled={controlsDisabled}
           dragDisabled={dragDisabled}
           orderIndex={visibleIndex}
@@ -1010,6 +1024,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onOpenLabels: openLabels,
     onOpenColumns: openColumns,
     onOpenTemplates: openTemplates,
+    onOpenCustomFields: openCustomFields,
   };
   const activeAddTemplateProps = {
     addTemplate: workspaceAddTemplate,
@@ -1061,7 +1076,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               <SettingsIcon size={15} />
               <span>Atur Papan</span>
             </span>
-            <span className="sidebar-settings-sub">Kolom &amp; Template</span>
+            <span className="sidebar-settings-sub">Kolom, Template, Field</span>
           </button>
           <button
             type="button"
@@ -1606,6 +1621,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         workspaceName={activeWorkspace?.name ?? ''}
         columns={columns}
         labels={labels}
+        customFields={customFields}
         offline={!online}
         onClose={() => setDetailTaskId(null)}
         onNotFound={handleDetailNotFound}
@@ -1613,6 +1629,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         onOpenLabels={() => {
           setDetailTaskId(null);
           setLabelManagerOpen(true);
+        }}
+        onOpenCustomFields={() => {
+          setDetailTaskId(null);
+          openCustomFields();
         }}
       />
 

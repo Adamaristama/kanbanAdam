@@ -3,9 +3,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { CardTemplate, Column, WorkspaceTemplate } from '../lib/types';
 import { ColumnManagerTab } from './ColumnManagerTab';
 import { TemplatesTab } from './TemplatesTab';
+import { CustomFieldsTab } from './CustomFieldsTab';
 import { CloseIcon, SettingsIcon } from './Icons';
 
-export type BoardSettingsTab = 'columns' | 'templates';
+export type BoardSettingsTab = 'columns' | 'templates' | 'custom-fields';
 
 interface BoardSettingsDialogProps {
   open: boolean;
@@ -82,19 +83,30 @@ export function BoardSettingsDialog({
               >
                 Template
               </button>
+              <button
+                type="button"
+                className="settings-tab"
+                role="tab"
+                aria-selected={tab === 'custom-fields'}
+                onClick={() => setTab('custom-fields')}
+              >
+                Custom Field
+              </button>
             </div>
           </header>
           <Dialog.Description className="sr-only">
-            Atur papan: kelola kolom workspace dan template kartu atau workspace.
+            Atur papan: kelola kolom workspace, template kartu atau workspace, dan custom field.
           </Dialog.Description>
           {tab === 'columns' ? (
             <ColumnManagerTab workspaceId={workspaceId} columns={columns} offline={offline} />
-          ) : (
+          ) : tab === 'templates' ? (
             <TemplatesTab
               offline={offline}
               onUseCardTemplate={onUseCardTemplate}
               onUseWorkspaceTemplate={onUseWorkspaceTemplate}
             />
+          ) : (
+            <CustomFieldsTab workspaceId={workspaceId} workspaceName={workspaceName} offline={offline} />
           )}
         </Dialog.Content>
       </Dialog.Portal>

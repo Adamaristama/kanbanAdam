@@ -283,3 +283,13 @@ export function TemplateIcon({ size = 15 }: IconProps) {
     </svg>
   );
 }
+
+export function AlertIcon({ size = 12 }: IconProps) {
+  return (
+    <svg width={size} height={size} {...base}>
+      <path d="M12 4.5 20 19H4L12 4.5Z" />
+      <path d="M12 10v4" />
+      <path d="M12 16.5h.01" />
+    </svg>
+  );
+}

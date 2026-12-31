@@ -41,6 +41,44 @@ export interface ColumnPatch {
   is_done?: boolean;
 }
 
+export type CustomFieldType = 'teks' | 'angka' | 'tanggal' | 'pilihan' | 'checkbox';
+
+export interface CustomField {
+  id: number;
+  workspace_id: number;
+  name: string;
+  field_type: CustomFieldType;
+  prefix: string;
+  options: string[];
+  position: number;
+  show_on_card: boolean;
+}
+
+export interface TaskCustomFieldValue {
+  field_id: number;
+  value: string;
+}
+
+export interface CustomFieldValueInput {
+  field_id: number;
+  value: string | number | boolean | null;
+}
+
+export interface CustomFieldInput {
+  name: string;
+  field_type: CustomFieldType;
+  prefix?: string;
+  options?: string[];
+  show_on_card?: boolean;
+}
+
+export interface CustomFieldPatch {
+  name?: string;
+  prefix?: string;
+  options?: string[];
+  show_on_card?: boolean;
+}
+
 export interface Task {
   id: number;
   workspace_id: number;
@@ -59,6 +97,7 @@ export interface Task {
   checklist_total: number;
   attachment_count: number;
   comment_count: number;
+  custom_field_values: TaskCustomFieldValue[];
 }
 
 export interface ChecklistItem {
@@ -160,22 +199,49 @@ export interface WorkspaceTemplateColumn {
   is_done: boolean;
 }
 
+export interface WorkspaceTemplateCustomField {
+  name: string;
+  field_type: CustomFieldType;
+  prefix: string;
+  options: string[];
+  show_on_card: boolean;
+}
+
 export interface WorkspaceTemplate {
   id: number;
   name: string;
   is_builtin: boolean;
   columns: WorkspaceTemplateColumn[];
+  custom_fields: WorkspaceTemplateCustomField[];
 }
 
 export interface WorkspaceTemplateInput {
   name: string;
   columns: WorkspaceTemplateColumn[];
+  custom_fields?: WorkspaceTemplateCustomField[];
 }
 
 export interface WorkspaceTemplatePatch {
   name?: string;
   columns?: WorkspaceTemplateColumn[];
+  custom_fields?: WorkspaceTemplateCustomField[];
 }
+
+export const CUSTOM_FIELD_TYPE_ORDER: CustomFieldType[] = [
+  'teks',
+  'angka',
+  'tanggal',
+  'pilihan',
+  'checkbox',
+];
+
+export const CUSTOM_FIELD_TYPE_LABEL: Record<CustomFieldType, string> = {
+  teks: 'Teks',
+  angka: 'Angka',
+  tanggal: 'Tanggal',
+  pilihan: 'Pilihan',
+  checkbox: 'Checkbox',
+};
 
 export interface WorkspaceResponse {
   item: Workspace;

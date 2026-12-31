@@ -12,12 +12,16 @@ import {
   updateWorkspaceTemplate,
 } from '../lib/api';
 import {
+  CUSTOM_FIELD_TYPE_LABEL,
+  CUSTOM_FIELD_TYPE_ORDER,
   PRIORITY_LABEL,
   PRIORITY_ORDER,
   type CardTemplate,
+  type CustomFieldType,
   type TaskPriority,
   type WorkspaceTemplate,
   type WorkspaceTemplateColumn,
+  type WorkspaceTemplateCustomField,
 } from '../lib/types';
 
 interface TemplatesTabProps {
@@ -76,6 +80,28 @@ function parseColumns(raw: string): { columns: WorkspaceTemplateColumn[] } | { e
 
 function columnsToInput(columns: WorkspaceTemplateColumn[]): string {
   return columns.map((column) => `${column.name}${column.is_done ? '|done' : ''}`).join(', ');
+}
+
+interface TemplateFieldDraft {
+  name: string;
+  field_type: CustomFieldType;
+  prefix: string;
+  optionsInput: string;
+  show_on_card: boolean;
+}
+
+function blankFieldDraft(): TemplateFieldDraft {
+  return { name: '', field_type: 'teks', prefix: '', optionsInput: '', show_on_card: false };
+}
+
+function toFieldDraft(field: WorkspaceTemplateCustomField): TemplateFieldDraft {
+  return {
+    name: field.name,
+    field_type: field.field_type,
+    prefix: field.prefix,
+    optionsInput: field.options.join('\n'),
+    show_on_card: field.show_on_card,
+  };
 }
 
 interface CardTemplateFormProps {
@@ -258,8 +284,59 @@ function WorkspaceTemplateForm({ editing, offline, onDone, onCancel }: Workspace
   const [columnsInput, setColumnsInput] = useState(
     editing ? columnsToInput(editing.columns) : 'Backlog, Berjalan, Selesai|done'
   );
+  const [fieldDrafts, setFieldDrafts] = useState<TemplateFieldDraft[]>(
+    () => (editing?.custom_fields ?? []).map(toFieldDraft)
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  function updateDraft(index: number, patch: Partial<TemplateFieldDraft>) {
+    setFieldDrafts((prev) => prev.map((draft, i) => (i === index ? { ...draft, ...patch } : draft)));
+  }
+
+  function parseFieldDrafts(): { customFields: WorkspaceTemplateCustomField[] } | { error: string } {
+    if (fieldDrafts.length > 30) return { error: 'Custom field maksimal 30 item.' };
+    const seen = new Set<string>();
+    const customFields: WorkspaceTemplateCustomField[] = [];
+    for (const draft of fieldDrafts) {
+      const fieldName = draft.name.trim();
+      if (!fieldName) return { error: 'Nama custom field wajib diisi.' };
+      if (fieldName.length > 40) return { error: 'Nama custom field maksimal 40 karakter.' };
+      const key = fieldName.toLocaleLowerCase('id-ID');
+      if (seen.has(key)) return { error: 'Nama custom field dalam template tidak boleh duplikat.' };
+      seen.add(key);
+      const trimmedPrefix = draft.prefix.trim();
+      if (draft.field_type === 'angka' && trimmedPrefix.length > 12) {
+        return { error: 'Prefix maksimal 12 karakter.' };
+      }
+      let options: string[] = [];
+      if (draft.field_type === 'pilihan') {
+        options = draft.optionsInput
+          .split(/[\n,]+/)
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0);
+        if (options.length < 1) return { error: 'Tambahkan minimal 1 opsi pilihan.' };
+        if (options.length > 30) return { error: 'Opsi pilihan maksimal 30 item.' };
+        if (options.some((option) => option.length > 40)) {
+          return { error: 'Opsi pilihan maksimal 40 karakter.' };
+        }
+        const optionSeen = new Set<string>();
+        for (const option of options) {
+          const optionKey = option.toLocaleLowerCase('id-ID');
+          if (optionSeen.has(optionKey)) return { error: 'Opsi pilihan tidak boleh duplikat.' };
+          optionSeen.add(optionKey);
+        }
+      }
+      customFields.push({
+        name: fieldName,
+        field_type: draft.field_type,
+        prefix: draft.field_type === 'angka' ? trimmedPrefix : '',
+        options,
+        show_on_card: draft.show_on_card,
+      });
+    }
+    return { customFields };
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -277,13 +354,26 @@ function WorkspaceTemplateForm({ editing, offline, onDone, onCancel }: Workspace
       setError(parsed.error);
       return;
     }
+    const parsedFields = parseFieldDrafts();
+    if ('error' in parsedFields) {
+      setError(parsedFields.error);
+      return;
+    }
     setError(null);
     setPending(true);
     try {
       if (editing) {
-        await updateWorkspaceTemplate(editing.id, { name: trimmedName, columns: parsed.columns });
+        await updateWorkspaceTemplate(editing.id, {
+          name: trimmedName,
+          columns: parsed.columns,
+          custom_fields: parsedFields.customFields,
+        });
       } else {
-        await createWorkspaceTemplate({ name: trimmedName, columns: parsed.columns });
+        await createWorkspaceTemplate({
+          name: trimmedName,
+          columns: parsed.columns,
+          custom_fields: parsedFields.customFields,
+        });
       }
       await queryClient.invalidateQueries({ queryKey: ['workspace-templates'] });
       onDone();
@@ -332,6 +422,111 @@ function WorkspaceTemplateForm({ editing, offline, onDone, onCancel }: Workspace
             autoComplete="off"
           />
         </div>
+      </div>
+      <div className="field">
+        <span className="field-label">Custom field opsional (maksimal 30)</span>
+        {fieldDrafts.length === 0 ? (
+          <p className="settings-hint">Belum ada custom field pada template ini.</p>
+        ) : (
+          fieldDrafts.map((draft, index) => (
+            <div key={index} className="template-field-draft">
+              <div className="settings-form-grid">
+                <div className="field">
+                  <label htmlFor={`tpl-ws-field-name-${index}`}>Nama field {index + 1}</label>
+                  <input
+                    id={`tpl-ws-field-name-${index}`}
+                    className="input"
+                    type="text"
+                    maxLength={40}
+                    value={draft.name}
+                    onChange={(event) => updateDraft(index, { name: event.target.value })}
+                    disabled={offline || pending}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`tpl-ws-field-type-${index}`}>Tipe field {index + 1}</label>
+                  <select
+                    id={`tpl-ws-field-type-${index}`}
+                    className="select"
+                    value={draft.field_type}
+                    onChange={(event) =>
+                      updateDraft(index, { field_type: event.target.value as CustomFieldType })
+                    }
+                    disabled={offline || pending}
+                  >
+                    {CUSTOM_FIELD_TYPE_ORDER.map((type) => (
+                      <option key={type} value={type}>
+                        {CUSTOM_FIELD_TYPE_LABEL[type]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {draft.field_type === 'angka' && (
+                <div className="field">
+                  <label htmlFor={`tpl-ws-field-prefix-${index}`}>Prefix/Satuan (opsional)</label>
+                  <input
+                    id={`tpl-ws-field-prefix-${index}`}
+                    className="input"
+                    type="text"
+                    maxLength={12}
+                    value={draft.prefix}
+                    onChange={(event) => updateDraft(index, { prefix: event.target.value })}
+                    disabled={offline || pending}
+                    autoComplete="off"
+                  />
+                </div>
+              )}
+              {draft.field_type === 'pilihan' && (
+                <div className="field">
+                  <label htmlFor={`tpl-ws-field-options-${index}`}>
+                    Opsi pilihan (satu opsi per baris)
+                  </label>
+                  <textarea
+                    id={`tpl-ws-field-options-${index}`}
+                    className="textarea"
+                    rows={2}
+                    value={draft.optionsInput}
+                    onChange={(event) => updateDraft(index, { optionsInput: event.target.value })}
+                    disabled={offline || pending}
+                  />
+                </div>
+              )}
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  className="toggle-input"
+                  checked={draft.show_on_card}
+                  aria-label={`Tampilkan ${draft.name || `field ${index + 1}`} di kartu`}
+                  onChange={(event) => updateDraft(index, { show_on_card: event.target.checked })}
+                  disabled={offline || pending}
+                />
+                <span className="toggle-switch" aria-hidden="true" />
+                <span>Tampilkan di kartu</span>
+              </label>{' '}
+              <button
+                type="button"
+                className="btn-mini danger"
+                aria-label={`Hapus field ${index + 1}`}
+                disabled={offline || pending}
+                onClick={() =>
+                  setFieldDrafts((prev) => prev.filter((_, i) => i !== index))
+                }
+              >
+                Hapus Field
+              </button>
+            </div>
+          ))
+        )}
+        <button
+          type="button"
+          className="btn-mini primary"
+          disabled={offline || pending}
+          onClick={() => setFieldDrafts((prev) => [...prev, blankFieldDraft()])}
+        >
+          + Tambah Custom Field
+        </button>
       </div>
       {error && (
         <p className="inline-error" role="alert">
@@ -569,7 +764,7 @@ export function TemplatesTab({ offline, onUseCardTemplate, onUseWorkspaceTemplat
                 {template.is_builtin ? (
                   <span className="template-preset-pill">Preset Bawaan</span>
                 ) : (
-                  <span className="template-owner-pill">Buatan Pemilik</span>
+                  <span className="cf-type-badge">Buatan Pemilik</span>
                 )}
               </div>
               <div className="template-col-chips">
@@ -579,12 +774,12 @@ export function TemplatesTab({ offline, onUseCardTemplate, onUseWorkspaceTemplat
                     className={`template-col-chip${column.is_done ? ' is-done' : ''}`}
                   >
                     {column.name}
-                    {column.is_done ? ' (Selesai)' : ''}
                   </span>
                 ))}
               </div>
               <div className="template-meta">
-                <span>{template.columns.length} kolom</span>
+                <span>{template.custom_fields?.length ?? 0} custom field</span>
+                {!template.is_builtin && <span>· milik pemilik</span>}
               </div>
               <div className="template-actions">
                 <button

@@ -1,5 +1,12 @@
 import { vi } from 'vitest';
-import type { Column, Label, Task, TaskCounts, Workspace } from '../lib/types';
+import type {
+  Column,
+  CustomField,
+  Label,
+  Task,
+  TaskCounts,
+  Workspace,
+} from '../lib/types';
 
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -60,6 +67,20 @@ export function task(overrides: Partial<Task> & Pick<Task, 'id' | 'title'>): Tas
     checklist_total: 0,
     attachment_count: 0,
     comment_count: 0,
+    custom_field_values: [],
+    ...overrides,
+  };
+}
+
+export function customField(
+  overrides: Partial<CustomField> & Pick<CustomField, 'id' | 'name' | 'field_type'>
+): CustomField {
+  return {
+    workspace_id: 1,
+    prefix: '',
+    options: [],
+    position: 10,
+    show_on_card: false,
     ...overrides,
   };
 }
