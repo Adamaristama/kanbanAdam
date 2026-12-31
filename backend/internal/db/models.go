@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CardTemplate struct {
+	ID             int64
+	Name           string
+	DefaultTitle   string
+	Description    string
+	Priority       string
+	ChecklistItems []byte
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Label struct {
 	ID          int64
 	WorkspaceID int64
@@ -82,6 +93,15 @@ type WorkspaceColumn struct {
 	Name        string
 	Position    int32
 	IsDone      bool
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type WorkspaceTemplate struct {
+	ID          int64
+	Name        string
+	IsBuiltin   bool
+	ColumnsJson []byte
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 }

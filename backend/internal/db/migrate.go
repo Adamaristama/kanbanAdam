@@ -99,6 +99,19 @@ func EnsureDefaults(ctx context.Context, pool *pgxpool.Pool) error {
 		)`); err != nil {
 		return fmt.Errorf("pastikan kolom default: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_templates (name, is_builtin, columns_json)
+		SELECT v.name, true, v.columns_json
+		FROM (
+			VALUES
+				('Kanban Dasar', '[{"name":"Belum","is_done":false},{"name":"Berjalan","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb),
+				('Proyek Klien', '[{"name":"Masuk","is_done":false},{"name":"Dikerjakan","is_done":false},{"name":"Menunggu Klien","is_done":false},{"name":"Selesai","is_done":true}]'::jsonb),
+				('Produksi Konten', '[{"name":"Ide","is_done":false},{"name":"Naskah","is_done":false},{"name":"Produksi","is_done":false},{"name":"Tayang","is_done":true}]'::jsonb)
+		) AS v(name, columns_json)
+		WHERE NOT EXISTS (
+			SELECT 1 FROM workspace_templates wt WHERE lower(wt.name) = lower(v.name)
+		)`); err != nil {
+		return fmt.Errorf("pastikan template workspace bawaan: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit ensure defaults: %w", err)
 	}

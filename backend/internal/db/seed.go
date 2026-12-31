@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -52,6 +53,53 @@ var seedLabels = []seedLabel{
 	{"Rilis", "teal"},
 	{"Penting", "red"},
 	{"Dokumentasi", "slate"},
+}
+
+type seedCardTemplate struct {
+	Name         string
+	DefaultTitle string
+	Description  string
+	Priority     string
+	Checklist    []string
+}
+
+var seedCardTemplates = []seedCardTemplate{
+	{
+		Name:         "Onboarding Klien Baru",
+		DefaultTitle: "Onboarding klien: [Nama Klien]",
+		Description:  "Langkah awal menyiapkan akses dan materi untuk klien baru.",
+		Priority:     "tinggi",
+		Checklist: []string{
+			"Kumpulkan data kontak dan penanggung jawab klien",
+			"Buat akses workspace dan undang tim klien",
+			"Kirim paket dokumen sambutan",
+			"Jadwalkan sesi serah terima awal",
+		},
+	},
+	{
+		Name:         "Checklist Rilis Fitur",
+		DefaultTitle: "Rilis fitur: [Nama Fitur]",
+		Description:  "Daftar periksa sebelum fitur baru dirilis ke pengguna.",
+		Priority:     "sedang",
+		Checklist: []string{
+			"Pastikan pengujian manual lulus",
+			"Siapkan catatan rilis",
+			"Cek cadangan basis data",
+			"Pantau metrik setelah rilis",
+			"Umumkan rilis ke tim terkait",
+		},
+	},
+	{
+		Name:         "Tindak Lanjut Tagihan",
+		DefaultTitle: "Follow-up pembayaran termin",
+		Description:  "Langkah menindaklanjuti tagihan yang belum dibayar.",
+		Priority:     "sedang",
+		Checklist: []string{
+			"Kirim pengingat tagihan",
+			"Konfirmasi status pembayaran",
+			"Catat bukti pembayaran",
+		},
+	},
 }
 
 // seedTasks is the fixed synthetic Indonesian dataset: 8 active tasks plus 1
@@ -198,6 +246,27 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	defer tx.Rollback(ctx)
 
 	q := New(tx)
+	templateCount, err := q.CountCardTemplates(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("hitung card_templates: %w", err)
+	}
+	if templateCount == 0 {
+		for _, t := range seedCardTemplates {
+			checklist, err := json.Marshal(t.Checklist)
+			if err != nil {
+				return 0, fmt.Errorf("marshal checklist template seed %s: %w", t.Name, err)
+			}
+			if _, err := q.CreateCardTemplate(ctx, CreateCardTemplateParams{
+				Name:           t.Name,
+				DefaultTitle:   t.DefaultTitle,
+				Description:    t.Description,
+				Priority:       t.Priority,
+				ChecklistItems: checklist,
+			}); err != nil {
+				return 0, fmt.Errorf("sisip template kartu seed %s: %w", t.Name, err)
+			}
+		}
+	}
 	pribadiID, err := q.GetWorkspaceByNameLower(ctx, "Pribadi")
 	if errors.Is(err, pgx.ErrNoRows) {
 		pribadiID, err = q.GetDefaultWorkspace(ctx)

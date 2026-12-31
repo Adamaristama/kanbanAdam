@@ -16,14 +16,15 @@ import (
 )
 
 type createTaskRequest struct {
-	WorkspaceID *int64  `json:"workspace_id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	ColumnID    *int64  `json:"column_id"`
-	Priority    string  `json:"priority"`
-	StartDate   *string `json:"start_date"`
-	DueDate     *string `json:"due_date"`
-	LabelIDs    []int64 `json:"label_ids"`
+	WorkspaceID    *int64   `json:"workspace_id"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	ColumnID       *int64   `json:"column_id"`
+	Priority       string   `json:"priority"`
+	StartDate      *string  `json:"start_date"`
+	DueDate        *string  `json:"due_date"`
+	LabelIDs       []int64  `json:"label_ids"`
+	ChecklistItems []string `json:"checklist_items"`
 }
 
 type patchTaskRequest struct {
@@ -458,6 +459,11 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	checklistItems, err := validateChecklistItems(req.ChecklistItems)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	rawWorkspace := ""
 	if req.WorkspaceID != nil {
@@ -546,6 +552,13 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	for _, labelID := range labelIDs {
 		if err := qtx.AddTaskLabel(r.Context(), db.AddTaskLabelParams{TaskID: task.ID, LabelID: labelID}); err != nil {
 			s.logDBError("add_task_label", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+	for _, title := range checklistItems {
+		if _, err := qtx.CreateChecklistItem(r.Context(), db.CreateChecklistItemParams{TaskID: task.ID, Title: title}); err != nil {
+			s.logDBError("create_initial_checklist_item", err)
 			writeError(w, http.StatusInternalServerError, "kesalahan internal")
 			return
 		}

@@ -62,6 +62,28 @@ func (q *Queries) CreateColumn(ctx context.Context, arg CreateColumnParams) (Wor
 	return i, err
 }
 
+const createColumnAtPosition = `-- name: CreateColumnAtPosition :exec
+INSERT INTO workspace_columns (workspace_id, name, position, is_done)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateColumnAtPositionParams struct {
+	WorkspaceID int64
+	Name        string
+	Position    int32
+	IsDone      bool
+}
+
+func (q *Queries) CreateColumnAtPosition(ctx context.Context, arg CreateColumnAtPositionParams) error {
+	_, err := q.db.Exec(ctx, createColumnAtPosition,
+		arg.WorkspaceID,
+		arg.Name,
+		arg.Position,
+		arg.IsDone,
+	)
+	return err
+}
+
 const createDefaultColumnsForWorkspace = `-- name: CreateDefaultColumnsForWorkspace :exec
 INSERT INTO workspace_columns (workspace_id, name, position, is_done)
 VALUES ($1, 'Belum', 10, false),

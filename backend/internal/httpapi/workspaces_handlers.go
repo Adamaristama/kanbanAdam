@@ -15,6 +15,11 @@ type workspaceRequest struct {
 	Name string `json:"name"`
 }
 
+type createWorkspaceRequest struct {
+	Name       string `json:"name"`
+	TemplateID *int64 `json:"template_id"`
+}
+
 type workspaceResponse struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
@@ -55,7 +60,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
-	var req workspaceRequest
+	var req createWorkspaceRequest
 	if err := decodeJSON(w, r, &req, maxTaskBody); err != nil {
 		writeError(w, decodeStatus(w, err), "payload tidak valid")
 		return
@@ -63,6 +68,10 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	name, err := validateWorkspaceName(req.Name)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.TemplateID != nil && *req.TemplateID <= 0 {
+		writeError(w, http.StatusBadRequest, "template_id tidak valid")
 		return
 	}
 	tx, err := s.pool.Begin(r.Context())
@@ -74,6 +83,26 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	qtx := s.queries.WithTx(tx)
 
+	var templateCols []workspaceTemplateColumn
+	if req.TemplateID != nil {
+		tpl, err := qtx.GetWorkspaceTemplate(r.Context(), *req.TemplateID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "template workspace tidak ditemukan")
+				return
+			}
+			s.logDBError("get_workspace_template", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+		templateCols, err = parseTemplateColumns(tpl.ColumnsJson)
+		if err != nil {
+			s.logDBError("decode_workspace_template_columns", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	}
+
 	ws, err := qtx.CreateWorkspace(r.Context(), name)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -84,10 +113,25 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "kesalahan internal")
 		return
 	}
-	if err := qtx.CreateDefaultColumnsForWorkspace(r.Context(), ws.ID); err != nil {
-		s.logDBError("create_default_columns", err)
-		writeError(w, http.StatusInternalServerError, "kesalahan internal")
-		return
+	if req.TemplateID == nil {
+		if err := qtx.CreateDefaultColumnsForWorkspace(r.Context(), ws.ID); err != nil {
+			s.logDBError("create_default_columns", err)
+			writeError(w, http.StatusInternalServerError, "kesalahan internal")
+			return
+		}
+	} else {
+		for i, c := range templateCols {
+			if err := qtx.CreateColumnAtPosition(r.Context(), db.CreateColumnAtPositionParams{
+				WorkspaceID: ws.ID,
+				Name:        c.Name,
+				Position:    int32((i + 1) * 10),
+				IsDone:      c.IsDone,
+			}); err != nil {
+				s.logDBError("create_template_columns", err)
+				writeError(w, http.StatusInternalServerError, "kesalahan internal")
+				return
+			}
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		s.logDBError("commit_create_workspace", err)

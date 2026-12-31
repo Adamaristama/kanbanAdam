@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 func finalizeTestDB() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := testPool.Exec(ctx, "TRUNCATE task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
+	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
 		return err
 	}
 	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {
@@ -103,7 +103,7 @@ func finalizeTestDB() error {
 	if n1 != 9 || n2 != 0 {
 		return fmt.Errorf("seed tidak idempoten: n1=%d n2=%d", n1, n2)
 	}
-	var tasks, sessions, workspaces, pribadi, pekerjaan, pribadiActive, pribadiArchived, labels int64
+	var tasks, sessions, workspaces, pribadi, pekerjaan, pribadiActive, pribadiArchived, labels, cardTemplates, workspaceTemplates int64
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks").Scan(&tasks); err != nil {
 		return err
 	}
@@ -128,8 +128,14 @@ func finalizeTestDB() error {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM labels").Scan(&labels); err != nil {
 		return err
 	}
-	if tasks != 9 || sessions != 0 || workspaces != 2 || pribadi != 9 || pekerjaan != 0 || pribadiActive != 8 || pribadiArchived != 1 || labels != 5 {
-		return fmt.Errorf("keadaan akhir salah: tasks=%d sessions=%d workspaces=%d pribadi=%d pekerjaan=%d aktif=%d arsip=%d labels=%d", tasks, sessions, workspaces, pribadi, pekerjaan, pribadiActive, pribadiArchived, labels)
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM card_templates").Scan(&cardTemplates); err != nil {
+		return err
+	}
+	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM workspace_templates").Scan(&workspaceTemplates); err != nil {
+		return err
+	}
+	if tasks != 9 || sessions != 0 || workspaces != 2 || pribadi != 9 || pekerjaan != 0 || pribadiActive != 8 || pribadiArchived != 1 || labels != 5 || cardTemplates != 3 || workspaceTemplates != 3 {
+		return fmt.Errorf("keadaan akhir salah: tasks=%d sessions=%d workspaces=%d pribadi=%d pekerjaan=%d aktif=%d arsip=%d labels=%d card_templates=%d workspace_templates=%d", tasks, sessions, workspaces, pribadi, pekerjaan, pribadiActive, pribadiArchived, labels, cardTemplates, workspaceTemplates)
 	}
 	return nil
 }
@@ -137,7 +143,7 @@ func finalizeTestDB() error {
 func resetDB(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := testPool.Exec(ctx, "TRUNCATE task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
+	if _, err := testPool.Exec(ctx, "TRUNCATE card_templates, workspace_templates, task_labels, task_checklist_items, task_attachments, task_activities, labels, tasks, workspace_columns, workspaces, sessions RESTART IDENTITY"); err != nil {
 		t.Fatalf("reset DB: %v", err)
 	}
 	if err := db.Migrate(ctx, testPool, migrations.FS); err != nil {

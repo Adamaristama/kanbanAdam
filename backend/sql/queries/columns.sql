@@ -45,6 +45,10 @@ VALUES (
 )
 RETURNING id, workspace_id, name, position, is_done, created_at, updated_at;
 
+-- name: CreateColumnAtPosition :exec
+INSERT INTO workspace_columns (workspace_id, name, position, is_done)
+VALUES ($1, $2, $3, $4);
+
 -- name: CreateDefaultColumnsForWorkspace :exec
 INSERT INTO workspace_columns (workspace_id, name, position, is_done)
 VALUES ($1, 'Belum', 10, false),

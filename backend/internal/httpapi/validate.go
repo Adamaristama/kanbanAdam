@@ -24,6 +24,10 @@ const (
 	maxAttachmentTitleRunes = 160
 	maxAttachmentURLRunes   = 2048
 	maxActivityBodyRunes    = 2000
+	maxTemplateNameRunes    = 60
+	maxDefaultTitleRunes    = 200
+	maxTemplateChecklist    = 50
+	maxTemplateColumns      = 20
 )
 
 func validPriority(s string) bool {
@@ -64,6 +68,49 @@ func validateWorkspaceName(raw string) (string, error) {
 		return "", fmt.Errorf("name wajib 1-%d karakter", maxWorkspaceNameRunes)
 	}
 	return name, nil
+}
+
+func validateTemplateName(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("name mengandung karakter tidak valid")
+	}
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > maxTemplateNameRunes {
+		return "", fmt.Errorf("name wajib 1-%d karakter", maxTemplateNameRunes)
+	}
+	return name, nil
+}
+
+func validateDefaultTitle(raw string) (string, error) {
+	if !validText(raw) {
+		return "", errors.New("default_title mengandung karakter tidak valid")
+	}
+	title := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(title)
+	if n < 1 || n > maxDefaultTitleRunes {
+		return "", fmt.Errorf("default_title wajib 1-%d karakter", maxDefaultTitleRunes)
+	}
+	return title, nil
+}
+
+func validateChecklistItems(raw []string) ([]string, error) {
+	if len(raw) > maxTemplateChecklist {
+		return nil, fmt.Errorf("checklist_items maksimal %d item", maxTemplateChecklist)
+	}
+	items := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if !validText(item) {
+			return nil, errors.New("checklist_items mengandung karakter tidak valid")
+		}
+		trimmed := strings.TrimSpace(item)
+		n := utf8.RuneCountInString(trimmed)
+		if n < 1 || n > maxChecklistTitleRunes {
+			return nil, fmt.Errorf("checklist_items item wajib 1-%d karakter", maxChecklistTitleRunes)
+		}
+		items = append(items, trimmed)
+	}
+	return items, nil
 }
 
 func validateColumnName(raw string) (string, error) {
