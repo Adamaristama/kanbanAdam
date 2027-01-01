@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -261,4 +262,80 @@ func TestLoadDotEnvOptional(t *testing.T) {
 	if got := os.Getenv(key); got != "nilai-uji" {
 		t.Errorf("nilai dotenv=%q", got)
 	}
+}
+
+func TestTelegramConfigParseAndInactiveDefault(t *testing.T) {
+	cfg, err := LoadFrom(lookup(baseEnv(t)))
+	if err != nil {
+		t.Fatalf("LoadFrom default: %v", err)
+	}
+	if cfg.TelegramDigestEnabled || cfg.TelegramDigestTime != "07:00" || cfg.TelegramConfigured() || cfg.TelegramDigestActive() {
+		t.Errorf("default telegram salah: enabled=%v time=%q configured=%v active=%v", cfg.TelegramDigestEnabled, cfg.TelegramDigestTime, cfg.TelegramConfigured(), cfg.TelegramDigestActive())
+	}
+	env := baseEnv(t)
+	env["TELEGRAM_DIGEST_ENABLED"] = "true"
+	env["TELEGRAM_DIGEST_TIME"] = "06:30"
+	env["TELEGRAM_BOT_TOKEN"] = "123:abc-DEF_uji"
+	env["TELEGRAM_CHAT_ID"] = "-100999"
+	cfg2, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom telegram: %v", err)
+	}
+	if !cfg2.TelegramDigestEnabled || cfg2.TelegramDigestTime != "06:30" || !cfg2.TelegramConfigured() || !cfg2.TelegramDigestActive() {
+		t.Errorf("telegram aktif salah")
+	}
+	// enabled tanpa token/chat tetap sukses startup
+	env3 := baseEnv(t)
+	env3["TELEGRAM_DIGEST_ENABLED"] = "true"
+	cfg3, err := LoadFrom(lookup(env3))
+	if err != nil {
+		t.Fatalf("enabled tanpa kredensial seharusnya sukses: %v", err)
+	}
+	if cfg3.TelegramConfigured() || cfg3.TelegramDigestActive() {
+		t.Errorf("configured/active harus false tanpa token/chat")
+	}
+	for _, bad := range []string{"24:00", "7:00", "07:60", "ab:cd", "0700", "07:0", "-01:00"} {
+		e := baseEnv(t)
+		e["TELEGRAM_DIGEST_TIME"] = bad
+		if _, err := LoadFrom(lookup(e)); err == nil {
+			t.Errorf("TELEGRAM_DIGEST_TIME=%q seharusnya ditolak", bad)
+		}
+	}
+}
+
+func TestTelegramRedaction(t *testing.T) {
+	env := baseEnv(t)
+	env["TELEGRAM_BOT_TOKEN"] = "123:Rahasia_+XYZ"
+	env["TELEGRAM_CHAT_ID"] = "-100555777"
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom: %v", err)
+	}
+	leaks := []string{cfg.TelegramBotToken, cfg.TelegramChatID, url.QueryEscape(cfg.TelegramBotToken), url.QueryEscape(cfg.TelegramChatID), "bot" + cfg.TelegramBotToken}
+	msg := "gagal POST https://api.telegram.org/bot" + cfg.TelegramBotToken + "/sendMessage chat=" + cfg.TelegramChatID + " esc=" + url.QueryEscape(cfg.TelegramBotToken)
+	out := cfg.Redact(msg)
+	for _, l := range leaks {
+		if l != "" && contains(out, l) {
+			t.Errorf("Redact membocorkan %q: %s", l, out)
+		}
+	}
+	for _, form := range []string{cfg.String(), fmt.Sprintf("%#v", cfg), fmt.Sprintf("%s", cfg.LogValue())} {
+		for _, l := range leaks {
+			if l != "" && contains(form, l) {
+				t.Errorf("bentuk membocorkan %q: %s", l, form)
+			}
+		}
+	}
+}
+
+func contains(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
+}
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
 }

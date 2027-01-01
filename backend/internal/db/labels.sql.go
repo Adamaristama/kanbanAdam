@@ -25,6 +25,17 @@ func (q *Queries) AddTaskLabel(ctx context.Context, arg AddTaskLabelParams) erro
 	return err
 }
 
+const countTaskLabels = `-- name: CountTaskLabels :one
+SELECT count(*)::bigint FROM task_labels WHERE task_id = $1
+`
+
+func (q *Queries) CountTaskLabels(ctx context.Context, taskID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countTaskLabels, taskID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createLabel = `-- name: CreateLabel :one
 INSERT INTO labels (workspace_id, name, color_token)
 VALUES ($1, $2, $3)

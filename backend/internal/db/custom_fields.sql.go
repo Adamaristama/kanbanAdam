@@ -9,6 +9,29 @@ import (
 	"context"
 )
 
+const copyTaskCustomFieldValue = `-- name: CopyTaskCustomFieldValue :exec
+INSERT INTO task_custom_field_values (task_id, workspace_id, field_id, value_text)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (task_id, field_id) DO NOTHING
+`
+
+type CopyTaskCustomFieldValueParams struct {
+	TaskID      int64
+	WorkspaceID int64
+	FieldID     int64
+	ValueText   string
+}
+
+func (q *Queries) CopyTaskCustomFieldValue(ctx context.Context, arg CopyTaskCustomFieldValueParams) error {
+	_, err := q.db.Exec(ctx, copyTaskCustomFieldValue,
+		arg.TaskID,
+		arg.WorkspaceID,
+		arg.FieldID,
+		arg.ValueText,
+	)
+	return err
+}
+
 const countCustomFieldsByWorkspace = `-- name: CountCustomFieldsByWorkspace :one
 SELECT count(*) FROM workspace_custom_fields WHERE workspace_id = $1
 `

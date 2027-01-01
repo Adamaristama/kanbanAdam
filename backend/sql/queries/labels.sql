@@ -61,3 +61,6 @@ FROM task_labels tl
 JOIN labels l ON l.id = tl.label_id
 WHERE tl.task_id = ANY(sqlc.arg('task_ids')::bigint[])
 ORDER BY tl.task_id ASC, l.name ASC, l.id ASC;
+
+-- name: CountTaskLabels :one
+SELECT count(*)::bigint FROM task_labels WHERE task_id = $1;

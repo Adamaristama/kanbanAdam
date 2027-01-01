@@ -16,6 +16,7 @@ import (
 	"kanbanboard/internal/config"
 	"kanbanboard/internal/db"
 	"kanbanboard/internal/httpapi"
+	tg "kanbanboard/internal/telegram"
 	"kanbanboard/migrations"
 )
 
@@ -73,6 +74,15 @@ func main() {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
+	}
+
+	if cfg.TelegramDigestActive() {
+		sched := &tg.Scheduler{
+			Cfg:    cfg,
+			Q:      db.New(pool),
+			Client: tg.NewClient(cfg.TelegramBotToken, cfg.TelegramChatID, ""),
+		}
+		go sched.Run(ctx)
 	}
 
 	errCh := make(chan error, 1)

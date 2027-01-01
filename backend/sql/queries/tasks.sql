@@ -139,3 +139,29 @@ RETURNING id;
 
 -- name: CountTasks :one
 SELECT count(*) FROM tasks;
+
+-- name: UpdateTaskWorkspaceAndColumn :one
+UPDATE tasks
+SET workspace_id = $2,
+    column_id = $3,
+    position = $4,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id;
+
+
+-- name: ArchiveActiveTasksByColumn :execrows
+UPDATE tasks
+SET archived_at = now(),
+    updated_at = now()
+WHERE column_id = $1
+  AND archived_at IS NULL;
+
+-- name: DeleteTaskCustomFieldValuesByTask :execrows
+DELETE FROM task_custom_field_values WHERE task_id = $1;
+
+-- name: GetColumnForUpdateByWorkspace :one
+SELECT id, workspace_id, name, position, is_done, created_at, updated_at
+FROM workspace_columns
+WHERE id = $1 AND workspace_id = $2
+FOR UPDATE;

@@ -93,3 +93,8 @@ SET value_text = EXCLUDED.value_text,
 -- name: DeleteTaskCustomFieldValue :exec
 DELETE FROM task_custom_field_values
 WHERE task_id = $1 AND field_id = $2;
+
+-- name: CopyTaskCustomFieldValue :exec
+INSERT INTO task_custom_field_values (task_id, workspace_id, field_id, value_text)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (task_id, field_id) DO NOTHING;

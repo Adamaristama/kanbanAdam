@@ -16,28 +16,33 @@ import (
 )
 
 const (
-	DefaultBindAddr        = "127.0.0.1:8080"
-	DefaultAppEnv          = "development"
-	DefaultAppTimezone     = "Asia/Jakarta"
-	DefaultSessionTTLHours = 168
-	MaxSessionTTLHours     = 8760
-	RedactedValue          = "[REDACTED]"
+	DefaultBindAddr           = "127.0.0.1:8080"
+	DefaultAppEnv             = "development"
+	DefaultAppTimezone        = "Asia/Jakarta"
+	DefaultSessionTTLHours    = 168
+	MaxSessionTTLHours        = 8760
+	DefaultTelegramDigestTime = "07:00"
+	RedactedValue             = "[REDACTED]"
 )
 
 // Config holds runtime configuration. String, GoString, and LogValue redact
 // DATABASE_URL and AUTH_PASSWORD_HASH so the struct can be logged safely.
 type Config struct {
-	AppEnv               string
-	AppTimezone          string
-	BindAddr             string
-	PublicOrigin         string
-	CookieSecure         bool
-	TrustCloudflareProxy bool
-	DatabaseURL          string
-	AuthUsername         string
-	AuthPasswordHash     string
-	SessionTTLHours      int
-	Location             *time.Location
+	AppEnv                string
+	AppTimezone           string
+	BindAddr              string
+	PublicOrigin          string
+	CookieSecure          bool
+	TrustCloudflareProxy  bool
+	DatabaseURL           string
+	AuthUsername          string
+	AuthPasswordHash      string
+	SessionTTLHours       int
+	Location              *time.Location
+	TelegramDigestEnabled bool
+	TelegramDigestTime    string
+	TelegramBotToken      string
+	TelegramChatID        string
 }
 
 // Load reads environment variables, optionally filling unset values from a
@@ -59,6 +64,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DatabaseURL:      strings.TrimSpace(getenv("DATABASE_URL")),
 		AuthUsername:     strings.TrimSpace(getenv("AUTH_USERNAME")),
 		AuthPasswordHash: strings.TrimSpace(getenv("AUTH_PASSWORD_HASH")),
+		TelegramBotToken: strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN")),
+		TelegramChatID:   strings.TrimSpace(getenv("TELEGRAM_CHAT_ID")),
 	}
 
 	if err := validateBindAddr(cfg.BindAddr); err != nil {
@@ -95,6 +102,20 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 			return Config{}, errors.New("TRUST_CLOUDFLARE_PROXY harus bernilai boolean")
 		}
 		cfg.TrustCloudflareProxy = v
+	}
+
+	digestEnabledRaw := strings.TrimSpace(getenv("TELEGRAM_DIGEST_ENABLED"))
+	if digestEnabledRaw != "" {
+		v, err := strconv.ParseBool(digestEnabledRaw)
+		if err != nil {
+			return Config{}, errors.New("TELEGRAM_DIGEST_ENABLED harus bernilai boolean")
+		}
+		cfg.TelegramDigestEnabled = v
+	}
+
+	cfg.TelegramDigestTime = valueOr(getenv("TELEGRAM_DIGEST_TIME"), DefaultTelegramDigestTime)
+	if !validDigestTime(cfg.TelegramDigestTime) {
+		return Config{}, errors.New("TELEGRAM_DIGEST_TIME harus format HH:MM 00:00-23:59")
 	}
 
 	ttlRaw := strings.TrimSpace(getenv("SESSION_TTL_HOURS"))
@@ -134,6 +155,32 @@ func (c Config) SessionTTL() time.Duration {
 	return time.Duration(c.SessionTTLHours) * time.Hour
 }
 
+func (c Config) TelegramConfigured() bool {
+	return c.TelegramBotToken != "" && c.TelegramChatID != ""
+}
+
+func (c Config) TelegramDigestActive() bool {
+	return c.TelegramDigestEnabled && c.TelegramConfigured()
+}
+
+func validDigestTime(s string) bool {
+	if len(s) != 5 || s[2] != ':' {
+		return false
+	}
+	h, err1 := strconv.Atoi(s[:2])
+	m, err2 := strconv.Atoi(s[3:])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	// Atoi accepts leading +/- and spaces fail; also require pure digits.
+	for _, ch := range s {
+		if ch != ':' && (ch < '0' || ch > '9') {
+			return false
+		}
+	}
+	return h >= 0 && h <= 23 && m >= 0 && m <= 59
+}
+
 // Redact replaces known secrets (including DATABASE_URL password and raw
 // userinfo) in a message before it is logged or returned.
 func (c Config) Redact(msg string) string {
@@ -145,6 +192,13 @@ func (c Config) Redact(msg string) string {
 		}
 	}
 	secrets = append(secrets, c.AuthPasswordHash)
+	secrets = append(secrets, c.TelegramBotToken, c.TelegramChatID)
+	if c.TelegramBotToken != "" {
+		secrets = append(secrets, url.QueryEscape(c.TelegramBotToken), url.PathEscape(c.TelegramBotToken), "bot"+c.TelegramBotToken)
+	}
+	if c.TelegramChatID != "" {
+		secrets = append(secrets, url.QueryEscape(c.TelegramChatID), url.PathEscape(c.TelegramChatID))
+	}
 	for _, secret := range secrets {
 		if secret != "" {
 			msg = strings.ReplaceAll(msg, secret, RedactedValue)
@@ -156,9 +210,10 @@ func (c Config) Redact(msg string) string {
 // String redacts secrets.
 func (c Config) String() string {
 	return fmt.Sprintf(
-		"{AppEnv:%s AppTimezone:%s BindAddr:%s PublicOrigin:%s CookieSecure:%t TrustCloudflareProxy:%t DatabaseURL:%s AuthUsername:%s AuthPasswordHash:%s SessionTTLHours:%d}",
+		"{AppEnv:%s AppTimezone:%s BindAddr:%s PublicOrigin:%s CookieSecure:%t TrustCloudflareProxy:%t DatabaseURL:%s AuthUsername:%s AuthPasswordHash:%s SessionTTLHours:%d TelegramDigestEnabled:%t TelegramDigestTime:%s TelegramBotToken:%s TelegramChatID:%s}",
 		c.AppEnv, c.AppTimezone, c.BindAddr, c.PublicOrigin, c.CookieSecure, c.TrustCloudflareProxy,
 		RedactedValue, c.AuthUsername, RedactedValue, c.SessionTTLHours,
+		c.TelegramDigestEnabled, c.TelegramDigestTime, RedactedValue, RedactedValue,
 	)
 }
 
@@ -180,6 +235,10 @@ func (c Config) LogValue() slog.Value {
 		slog.String("auth_username", c.AuthUsername),
 		slog.String("auth_password_hash", RedactedValue),
 		slog.Int("session_ttl_hours", c.SessionTTLHours),
+		slog.Bool("telegram_digest_enabled", c.TelegramDigestEnabled),
+		slog.String("telegram_digest_time", c.TelegramDigestTime),
+		slog.String("telegram_bot_token", RedactedValue),
+		slog.String("telegram_chat_id", RedactedValue),
 	)
 }
 

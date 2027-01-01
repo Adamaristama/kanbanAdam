@@ -35,6 +35,39 @@ func (q *Queries) CreateChecklistItem(ctx context.Context, arg CreateChecklistIt
 	return i, err
 }
 
+const createChecklistItemAtPosition = `-- name: CreateChecklistItemAtPosition :one
+INSERT INTO task_checklist_items (task_id, title, is_done, position)
+VALUES ($1, $2, $3, $4)
+RETURNING id, task_id, title, is_done, position, created_at, updated_at
+`
+
+type CreateChecklistItemAtPositionParams struct {
+	TaskID   int64
+	Title    string
+	IsDone   bool
+	Position int32
+}
+
+func (q *Queries) CreateChecklistItemAtPosition(ctx context.Context, arg CreateChecklistItemAtPositionParams) (TaskChecklistItem, error) {
+	row := q.db.QueryRow(ctx, createChecklistItemAtPosition,
+		arg.TaskID,
+		arg.Title,
+		arg.IsDone,
+		arg.Position,
+	)
+	var i TaskChecklistItem
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.Title,
+		&i.IsDone,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteChecklistItem = `-- name: DeleteChecklistItem :one
 DELETE FROM task_checklist_items
 WHERE id = $1 AND task_id = $2

@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveActiveTasksByColumn = `-- name: ArchiveActiveTasksByColumn :execrows
+UPDATE tasks
+SET archived_at = now(),
+    updated_at = now()
+WHERE column_id = $1
+  AND archived_at IS NULL
+`
+
+func (q *Queries) ArchiveActiveTasksByColumn(ctx context.Context, columnID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, archiveActiveTasksByColumn, columnID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const archiveTask = `-- name: ArchiveTask :one
 UPDATE tasks
 SET archived_at = now(),
@@ -118,6 +134,45 @@ func (q *Queries) DeleteTask(ctx context.Context, id int64) (int64, error) {
 	var id_2 int64
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const deleteTaskCustomFieldValuesByTask = `-- name: DeleteTaskCustomFieldValuesByTask :execrows
+DELETE FROM task_custom_field_values WHERE task_id = $1
+`
+
+func (q *Queries) DeleteTaskCustomFieldValuesByTask(ctx context.Context, taskID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTaskCustomFieldValuesByTask, taskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getColumnForUpdateByWorkspace = `-- name: GetColumnForUpdateByWorkspace :one
+SELECT id, workspace_id, name, position, is_done, created_at, updated_at
+FROM workspace_columns
+WHERE id = $1 AND workspace_id = $2
+FOR UPDATE
+`
+
+type GetColumnForUpdateByWorkspaceParams struct {
+	ID          int64
+	WorkspaceID int64
+}
+
+func (q *Queries) GetColumnForUpdateByWorkspace(ctx context.Context, arg GetColumnForUpdateByWorkspaceParams) (WorkspaceColumn, error) {
+	row := q.db.QueryRow(ctx, getColumnForUpdateByWorkspace, arg.ID, arg.WorkspaceID)
+	var i WorkspaceColumn
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.Position,
+		&i.IsDone,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getTask = `-- name: GetTask :one
@@ -534,4 +589,46 @@ type UpdateTaskPositionParams struct {
 func (q *Queries) UpdateTaskPosition(ctx context.Context, arg UpdateTaskPositionParams) error {
 	_, err := q.db.Exec(ctx, updateTaskPosition, arg.ID, arg.Position)
 	return err
+}
+
+const updateTaskWorkspaceAndColumn = `-- name: UpdateTaskWorkspaceAndColumn :one
+UPDATE tasks
+SET workspace_id = $2,
+    column_id = $3,
+    position = $4,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, priority, due_date, position, created_at, updated_at, workspace_id, start_date, archived_at, column_id
+`
+
+type UpdateTaskWorkspaceAndColumnParams struct {
+	ID          int64
+	WorkspaceID int64
+	ColumnID    int64
+	Position    int32
+}
+
+func (q *Queries) UpdateTaskWorkspaceAndColumn(ctx context.Context, arg UpdateTaskWorkspaceAndColumnParams) (Task, error) {
+	row := q.db.QueryRow(ctx, updateTaskWorkspaceAndColumn,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ColumnID,
+		arg.Position,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WorkspaceID,
+		&i.StartDate,
+		&i.ArchivedAt,
+		&i.ColumnID,
+	)
+	return i, err
 }

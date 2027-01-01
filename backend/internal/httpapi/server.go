@@ -34,13 +34,14 @@ const tokenCtxKey ctxKey = iota
 
 // Server wires the HTTP routes to config, database, and security helpers.
 type Server struct {
-	cfg     config.Config
-	pool    *pgxpool.Pool
-	queries *db.Queries
-	origin  *auth.OriginChecker
-	limiter *auth.RateLimiter
-	mux     *http.ServeMux
-	assets  fs.FS
+	cfg             config.Config
+	pool            *pgxpool.Pool
+	queries         *db.Queries
+	origin          *auth.OriginChecker
+	limiter         *auth.RateLimiter
+	mux             *http.ServeMux
+	assets          fs.FS
+	telegramBaseURL string
 }
 
 // New constructs a Server with routes registered.
@@ -94,6 +95,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/workspaces/{id}/labels", s.requireAuth(s.handleCreateLabel))
 	s.mux.HandleFunc("PATCH /api/labels/{id}", s.requireAuth(s.handlePatchLabel))
 	s.mux.HandleFunc("DELETE /api/labels/{id}", s.requireAuth(s.handleDeleteLabel))
+	s.mux.HandleFunc("GET /api/tasks/today", s.requireAuth(s.handleListTodayTasks))
+	s.mux.HandleFunc("GET /api/notifications/telegram/status", s.requireAuth(s.handleTelegramStatus))
+	s.mux.HandleFunc("POST /api/notifications/telegram/test", s.requireAuth(s.handleTelegramTest))
+	s.mux.HandleFunc("POST /api/columns/{id}/archive-tasks", s.requireAuth(s.handleArchiveColumnTasks))
+	s.mux.HandleFunc("POST /api/tasks/{id}/duplicate", s.requireAuth(s.handleDuplicateTask))
+	s.mux.HandleFunc("POST /api/tasks/{id}/transfer", s.requireAuth(s.handleTransferTask))
 	s.mux.HandleFunc("GET /api/tasks", s.requireAuth(s.handleListTasks))
 	s.mux.HandleFunc("POST /api/tasks", s.requireAuth(s.handleCreateTask))
 	s.mux.HandleFunc("GET /api/tasks/{id}", s.requireAuth(s.handleGetTask))

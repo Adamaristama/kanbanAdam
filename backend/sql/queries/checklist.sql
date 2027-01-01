@@ -32,3 +32,8 @@ RETURNING id, task_id, title, is_done, position, created_at, updated_at;
 DELETE FROM task_checklist_items
 WHERE id = $1 AND task_id = $2
 RETURNING id;
+
+-- name: CreateChecklistItemAtPosition :one
+INSERT INTO task_checklist_items (task_id, title, is_done, position)
+VALUES ($1, $2, $3, $4)
+RETURNING id, task_id, title, is_done, position, created_at, updated_at;

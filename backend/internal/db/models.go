@@ -88,6 +88,17 @@ type TaskLabel struct {
 	LabelID int64
 }
 
+type TelegramDigestRun struct {
+	ID           int64
+	DigestDate   pgtype.Date
+	Kind         string
+	Status       string
+	OverdueCount int32
+	TodayCount   int32
+	ErrorMessage string
+	SentAt       pgtype.Timestamptz
+}
+
 type Workspace struct {
 	ID        int64
 	Name      string

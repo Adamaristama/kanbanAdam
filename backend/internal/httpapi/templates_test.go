@@ -98,7 +98,7 @@ func TestMigration005UpgradeFrom004(t *testing.T) {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks").Scan(&tasks); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 6 || templates != 3 || builtins != 3 || tasks != 1 {
+	if applied != 7 || templates != 3 || builtins != 3 || tasks != 1 {
 		t.Fatalf("hasil migrasi salah: applied=%d templates=%d builtins=%d tasks=%d", applied, templates, builtins, tasks)
 	}
 	for _, idx := range []string{"card_templates_lower_name_uidx", "workspace_templates_lower_name_uidx"} {
