@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,18 @@ const (
 
 // Config holds runtime configuration. String, GoString, and LogValue redact
 // DATABASE_URL and AUTH_PASSWORD_HASH so the struct can be logged safely.
+// TelegramTarget is one digest destination. MessageThreadID 0 means no topic.
+type TelegramTarget struct {
+	ChatID          string
+	MessageThreadID int64
+}
+
+func (t TelegramTarget) String() string   { return RedactedValue }
+func (t TelegramTarget) GoString() string { return RedactedValue }
+func (t TelegramTarget) LogValue() slog.Value {
+	return slog.StringValue(RedactedValue)
+}
+
 type Config struct {
 	AppEnv                string
 	AppTimezone           string
@@ -45,7 +58,7 @@ type Config struct {
 	TelegramDigestTime    string
 	TelegramBotToken      string
 	TelegramChatID        string
-	TelegramChatIDs       []string
+	TelegramTargets       []TelegramTarget
 }
 
 // Load reads environment variables, optionally filling unset values from a
@@ -121,11 +134,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("TELEGRAM_DIGEST_TIME harus format HH:MM 00:00-23:59")
 	}
 
-	chatIDs, err := parseTelegramChatIDs(cfg.TelegramChatID)
+	targets, err := parseTelegramTargets(cfg.TelegramChatID)
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.TelegramChatIDs = chatIDs
+	cfg.TelegramTargets = targets
 
 	ttlRaw := strings.TrimSpace(getenv("SESSION_TTL_HOURS"))
 	if ttlRaw == "" {
@@ -165,32 +178,97 @@ func (c Config) SessionTTL() time.Duration {
 }
 
 func (c Config) TelegramConfigured() bool {
-	return c.TelegramBotToken != "" && len(c.TelegramChatIDs) > 0
+	return c.TelegramBotToken != "" && len(c.TelegramTargets) > 0
 }
 
-// parseTelegramChatIDs splits a comma-separated raw value, trims each element,
-// skips empties, and dedupes keeping first occurrence. Errors never echo values.
-func parseTelegramChatIDs(raw string) ([]string, error) {
-	var out []string
-	seen := make(map[string]bool)
+var errInvalidTelegramTarget = errors.New("TELEGRAM_CHAT_ID tidak valid")
+
+// parseTelegramTargets splits a comma-separated raw value of chat_id or
+// chat_id:topic_id entries, trims each, skips empties, and dedupes by
+// (ChatID, MessageThreadID) keeping first occurrence. Errors never echo values.
+func parseTelegramTargets(raw string) ([]TelegramTarget, error) {
+	var out []TelegramTarget
+	seen := make(map[TelegramTarget]bool)
 	for _, part := range strings.Split(raw, ",") {
-		id := strings.TrimSpace(part)
-		if id == "" {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
 			continue
 		}
-		if strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
-			return nil, errors.New("TELEGRAM_CHAT_ID tidak valid")
+		if strings.IndexFunc(entry, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return nil, errInvalidTelegramTarget
 		}
-		if seen[id] {
+		if strings.Count(entry, ":") > 1 {
+			return nil, errInvalidTelegramTarget
+		}
+		chatPart, topicPart, hasTopic := strings.Cut(entry, ":")
+		chatID, ok := parseStrictChatID(chatPart)
+		if !ok {
+			return nil, errInvalidTelegramTarget
+		}
+		var topicID int64
+		if hasTopic {
+			tid, ok := parseStrictTopicID(topicPart)
+			if !ok {
+				return nil, errInvalidTelegramTarget
+			}
+			topicID = tid
+		}
+		target := TelegramTarget{ChatID: chatID, MessageThreadID: topicID}
+		if seen[target] {
 			continue
 		}
-		seen[id] = true
-		out = append(out, id)
+		seen[target] = true
+		out = append(out, target)
 	}
 	if len(out) > 20 {
-		return nil, errors.New("TELEGRAM_CHAT_ID melebihi maksimal 20 chat ID")
+		return nil, errors.New("TELEGRAM_CHAT_ID melebihi maksimal 20 tujuan")
 	}
 	return out, nil
+}
+
+// parseStrictChatID accepts an optional '-' followed by 1-9 then digits, or a
+// bare 1-9 then digits; value must parse as int64 and be non-zero. No '+',
+// no leading zeros. Returns the canonical string form.
+func parseStrictChatID(s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	digits := s
+	if strings.HasPrefix(digits, "-") {
+		digits = digits[1:]
+	}
+	if !validStrictDigits(digits) {
+		return "", false
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v == 0 {
+		return "", false
+	}
+	return strconv.FormatInt(v, 10), true
+}
+
+// parseStrictTopicID accepts 1-9 then digits; value must parse as int64 > 0.
+func parseStrictTopicID(s string) (int64, bool) {
+	if !validStrictDigits(s) {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func validStrictDigits(s string) bool {
+	if s == "" || s[0] < '1' || s[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Config) TelegramDigestActive() bool {
@@ -215,6 +293,11 @@ func validDigestTime(s string) bool {
 	return h >= 0 && h <= 23 && m >= 0 && m <= 59
 }
 
+// topicIDLabelPattern redacts a standalone topic/thread id only when it
+// appears behind a label, so short ids (1, 2) never corrupt count messages
+// like "1 berhasil, 2 gagal.". Handles quoted/URL-escaped labels and separators.
+var topicIDLabelPattern = regexp.MustCompile(`(?i)(?:message_thread_id|thread[_ ]?id|topic[_ ]?id)(?:%22|")?\s*(?:=|%3D|:|%3A|\s+)\s*-?\d+`)
+
 // Redact replaces known secrets (including DATABASE_URL password and raw
 // userinfo) in a message before it is logged or returned.
 func (c Config) Redact(msg string) string {
@@ -233,9 +316,14 @@ func (c Config) Redact(msg string) string {
 	if c.TelegramChatID != "" {
 		secrets = append(secrets, url.QueryEscape(c.TelegramChatID), url.PathEscape(c.TelegramChatID))
 	}
-	for _, id := range c.TelegramChatIDs {
-		if id != "" {
-			secrets = append(secrets, id, url.QueryEscape(id), url.PathEscape(id))
+	for _, target := range c.TelegramTargets {
+		if target.ChatID == "" {
+			continue
+		}
+		secrets = append(secrets, target.ChatID, url.QueryEscape(target.ChatID), url.PathEscape(target.ChatID))
+		if target.MessageThreadID > 0 {
+			full := target.ChatID + ":" + strconv.FormatInt(target.MessageThreadID, 10)
+			secrets = append(secrets, full, url.QueryEscape(full), url.PathEscape(full))
 		}
 	}
 	sort.SliceStable(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
@@ -244,6 +332,16 @@ func (c Config) Redact(msg string) string {
 			msg = strings.ReplaceAll(msg, secret, RedactedValue)
 		}
 	}
+	msg = topicIDLabelPattern.ReplaceAllStringFunc(msg, func(m string) string {
+		i := len(m)
+		for i > 0 && m[i-1] >= '0' && m[i-1] <= '9' {
+			i--
+		}
+		if i > 0 && m[i-1] == '-' {
+			i--
+		}
+		return m[:i] + RedactedValue
+	})
 	return msg
 }
 

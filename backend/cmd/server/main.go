@@ -80,7 +80,7 @@ func main() {
 		sched := &tg.Scheduler{
 			Cfg:    cfg,
 			Q:      db.New(pool),
-			Client: tg.NewClient(cfg.TelegramBotToken, cfg.TelegramChatIDs, ""),
+			Client: tg.NewClient(cfg.TelegramBotToken, cfg.TelegramTargets, ""),
 		}
 		go sched.Run(ctx)
 	}

@@ -19,6 +19,12 @@ import (
 const fakeToken = "999999:TOKENUJItelegramsintetis"
 const fakeChat = "-1001234567890"
 const fakeChat2 = "-1009876543210"
+const fakeTopicID int64 = 238
+
+var fakeTargets = []config.TelegramTarget{
+	{ChatID: fakeChat},
+	{ChatID: fakeChat2, MessageThreadID: fakeTopicID},
+}
 
 var fakeChats = []string{fakeChat, fakeChat2}
 
@@ -31,16 +37,25 @@ func truncateDigestRuns(t *testing.T) {
 
 func configuredEnv(t *testing.T, upstreamURL string) *testEnv {
 	t.Helper()
-	return configuredEnvChats(t, upstreamURL, fakeChats)
+	return configuredEnvTargets(t, upstreamURL, fakeTargets)
 }
 
 func configuredEnvChats(t *testing.T, upstreamURL string, chats []string) *testEnv {
 	t.Helper()
+	targets := make([]config.TelegramTarget, len(chats))
+	for i, ch := range chats {
+		targets[i] = config.TelegramTarget{ChatID: ch}
+	}
+	return configuredEnvTargets(t, upstreamURL, targets)
+}
+
+func configuredEnvTargets(t *testing.T, upstreamURL string, targets []config.TelegramTarget) *testEnv {
+	t.Helper()
 	e := newTestEnvWith(t, func(c *config.Config) {
 		c.TelegramBotToken = fakeToken
-		c.TelegramChatIDs = append([]string(nil), chats...)
-		if len(chats) > 0 {
-			c.TelegramChatID = chats[0]
+		c.TelegramTargets = append([]config.TelegramTarget(nil), targets...)
+		if len(targets) > 0 {
+			c.TelegramChatID = targets[0].ChatID
 		}
 		c.TelegramDigestEnabled = true
 		c.TelegramDigestTime = "07:00"
@@ -80,6 +95,9 @@ func assertNoTelegramLeak(t *testing.T, body string, chats []string) {
 		if strings.Contains(body, ch) {
 			t.Errorf("respons membocorkan chat %s: %s", ch, body)
 		}
+	}
+	if strings.Contains(body, "238") {
+		t.Errorf("respons membocorkan topic ID: %s", body)
 	}
 }
 
@@ -262,7 +280,7 @@ func TestSchedulerSkippedAndSentIdempotent(t *testing.T) {
 	e := configuredEnv(t, mock.URL)
 	ctx := context.Background()
 	nowWIB := time.Date(2026, 3, 4, 8, 0, 0, 0, loc) // != hari ini untuk tugas; digest pakai tanggal ini
-	sched := &tg.Scheduler{Cfg: e.cfg, Q: e.srv.queries, Client: tg.NewClient(fakeToken, fakeChats, mock.URL)}
+	sched := &tg.Scheduler{Cfg: e.cfg, Q: e.srv.queries, Client: tg.NewClient(fakeToken, fakeTargets, mock.URL)}
 	ran, err := sched.RunOnce(ctx, nowWIB)
 	if err != nil || !ran {
 		t.Fatalf("RunOnce skipped: ran=%v err=%v", ran, err)
@@ -302,7 +320,7 @@ func TestSchedulerSkippedAndSentIdempotent(t *testing.T) {
 	yesterday := nowWIB.AddDate(0, 0, -1).Format("2006-01-02")
 	wsID := mustWsID(t, e2)
 	mustCreateTask(t, e2, cookie, wsID, col1, "Tugas Digest Uji", "tinggi", yesterday)
-	sched2 := &tg.Scheduler{Cfg: e2.cfg, Q: e2.srv.queries, Client: tg.NewClient(fakeToken, fakeChats, mock.URL)}
+	sched2 := &tg.Scheduler{Cfg: e2.cfg, Q: e2.srv.queries, Client: tg.NewClient(fakeToken, fakeTargets, mock.URL)}
 	if _, err := sched2.RunOnce(ctx, nowWIB); err != nil {
 		t.Fatalf("RunOnce sent: %v", err)
 	}
@@ -336,7 +354,7 @@ func TestSchedulerPartialIdempotent(t *testing.T) {
 	yesterday := nowWIB.AddDate(0, 0, -1).Format("2006-01-02")
 	wsID := mustWsID(t, e)
 	mustCreateTask(t, e, cookie, wsID, col1, "Tugas Parsial Uji", "tinggi", yesterday)
-	sched := &tg.Scheduler{Cfg: e.cfg, Q: e.srv.queries, Client: tg.NewClient(fakeToken, fakeChats, mock.URL)}
+	sched := &tg.Scheduler{Cfg: e.cfg, Q: e.srv.queries, Client: tg.NewClient(fakeToken, fakeTargets, mock.URL)}
 	if _, err := sched.RunOnce(ctx, nowWIB); err != nil {
 		t.Fatalf("RunOnce partial: %v", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,26 +13,28 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"kanbanboard/internal/config"
 )
 
 // Client talks to the Telegram Bot API sendMessage endpoint.
 // BaseURL is injectable so unit tests can use a local httptest server (100% offline).
 type Client struct {
 	Token      string
-	ChatIDs    []string
+	Targets    []config.TelegramTarget
 	BaseURL    string // e.g. https://api.telegram.org or httptest server URL
 	HTTPClient *http.Client
 }
 
-func NewClient(token string, chatIDs []string, baseURL string) *Client {
+func NewClient(token string, targets []config.TelegramTarget, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = "https://api.telegram.org"
 	}
-	cp := make([]string, len(chatIDs))
-	copy(cp, chatIDs)
+	cp := make([]config.TelegramTarget, len(targets))
+	copy(cp, targets)
 	return &Client{
 		Token:   token,
-		ChatIDs: cp,
+		Targets: cp,
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{
 			Timeout: 8 * time.Second,
@@ -49,8 +52,9 @@ type SendSummary struct {
 }
 
 type sendMessageRequest struct {
-	ChatID string `json:"chat_id"`
-	Text   string `json:"text"`
+	ChatID          string `json:"chat_id"`
+	Text            string `json:"text"`
+	MessageThreadID int64  `json:"message_thread_id,omitempty"`
 }
 
 type sendMessageResponse struct {
@@ -58,33 +62,33 @@ type sendMessageResponse struct {
 	Description string `json:"description"`
 }
 
-// Send sends one text message to a single chat ID. The returned error may
+// Send sends one text message to the first target. The returned error may
 // contain the bot token (via the request URL) or the chat ID; callers must
 // pass it through Config.Redact before logging or persisting.
 func (c *Client) Send(ctx context.Context, text string) error {
-	return c.sendOne(ctx, c.firstChatID(), text)
+	return c.sendOne(ctx, c.firstTarget(), text)
 }
 
-func (c *Client) firstChatID() string {
-	for _, id := range c.ChatIDs {
-		if id != "" {
-			return id
+func (c *Client) firstTarget() config.TelegramTarget {
+	for _, t := range c.Targets {
+		if t.ChatID != "" {
+			return t
 		}
 	}
-	return ""
+	return config.TelegramTarget{}
 }
 
-// SendAll sends text to every configured chat ID with at most 4 concurrent
-// requests. One chat's failure never cancels the others. SafeError contains
-// no token or chat ID; callers still run it through Config.Redact + truncate.
+// SendAll sends text to every configured target with at most 4 concurrent
+// requests. One target's failure never cancels the others. SafeError contains
+// no token, chat ID, or topic ID; callers still run it through Config.Redact.
 func (c *Client) SendAll(ctx context.Context, text string) SendSummary {
-	total := len(c.ChatIDs)
+	total := len(c.Targets)
 	var sent atomic.Int32
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
-	for _, chatID := range c.ChatIDs {
+	for _, target := range c.Targets {
 		wg.Add(1)
-		go func(chatID string) {
+		go func(target config.TelegramTarget) {
 			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
@@ -92,10 +96,10 @@ func (c *Client) SendAll(ctx context.Context, text string) SendSummary {
 				return // Failed = Total - Sent dihitung di bawah
 			}
 			defer func() { <-sem }()
-			if err := c.sendOne(ctx, chatID, text); err == nil {
+			if err := c.sendOne(ctx, target, text); err == nil {
 				sent.Add(1)
 			}
-		}(chatID)
+		}(target)
 	}
 	wg.Wait()
 	s := int(sent.Load())
@@ -113,15 +117,15 @@ func (c *Client) SendAll(ctx context.Context, text string) SendSummary {
 	return sum
 }
 
-func (c *Client) sendOne(ctx context.Context, chatID, text string) error {
-	if c.Token == "" || chatID == "" {
+func (c *Client) sendOne(ctx context.Context, target config.TelegramTarget, text string) error {
+	if c.Token == "" || target.ChatID == "" {
 		return fmt.Errorf("telegram belum dikonfigurasi")
 	}
 	hc := c.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: 8 * time.Second}
 	}
-	body, err := json.Marshal(sendMessageRequest{ChatID: chatID, Text: text})
+	body, err := json.Marshal(sendMessageRequest{ChatID: target.ChatID, Text: text, MessageThreadID: target.MessageThreadID})
 	if err != nil {
 		return err
 	}
@@ -133,12 +137,20 @@ func (c *Client) sendOne(ctx context.Context, chatID, text string) error {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
-		return err
+		// hc.Do errors wrap *url.Error (which embeds the bot URL with the
+		// token); return a safe message, preserving only cancellation/deadline.
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("telegram timeout: %w", context.DeadlineExceeded)
+		}
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("telegram dibatalkan: %w", context.Canceled)
+		}
+		return fmt.Errorf("telegram tidak terjangkau")
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("telegram HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("telegram HTTP %d", resp.StatusCode)
 	}
 	var parsed sendMessageResponse
 	if err := json.Unmarshal(respBody, &parsed); err != nil {

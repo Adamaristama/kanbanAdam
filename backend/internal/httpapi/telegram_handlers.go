@@ -24,7 +24,7 @@ func (s *Server) telegramClient() *tg.Client {
 	if base == "" {
 		base = "https://api.telegram.org"
 	}
-	return tg.NewClient(s.cfg.TelegramBotToken, s.cfg.TelegramChatIDs, base)
+	return tg.NewClient(s.cfg.TelegramBotToken, s.cfg.TelegramTargets, base)
 }
 
 type digestRunResponse struct {
@@ -60,7 +60,7 @@ func (s *Server) handleTelegramStatus(w http.ResponseWriter, r *http.Request) {
 		"configured":    s.cfg.TelegramConfigured(),
 		"enabled":       s.cfg.TelegramDigestEnabled,
 		"active":        s.cfg.TelegramDigestActive(),
-		"target_count":  len(s.cfg.TelegramChatIDs),
+		"target_count":  len(s.cfg.TelegramTargets),
 		"schedule_time": s.cfg.TelegramDigestTime,
 		"timezone":      s.cfg.AppTimezone,
 		"last_run":      s.latestRun(r.Context()),
@@ -73,7 +73,8 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "telegram belum dikonfigurasi di .env")
 		return
 	}
-	sched := &tg.Scheduler{Cfg: s.cfg, Q: s.queries, Client: s.telegramClient()}
+	client := s.telegramClient()
+	sched := &tg.Scheduler{Cfg: s.cfg, Q: s.queries, Client: client}
 	now := time.Now()
 	overdue, dueToday, counts, err := sched.Collect(r.Context(), now)
 	if err != nil {
@@ -86,7 +87,7 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 	text := tg.FormatDigest(overdue, dueToday, today)
 	sendCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	sum := s.telegramClient().SendAll(sendCtx, text)
+	sum := client.SendAll(sendCtx, text)
 	oc := int32(counts.Overdue)
 	tc := int32(counts.DueToday)
 	errMsg := tg.TruncateError(s.cfg.Redact(sum.SafeError), 300)
@@ -106,7 +107,7 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last := runToResponse(run)
-	totalTargets := len(s.cfg.TelegramChatIDs)
+	totalTargets := len(s.cfg.TelegramTargets)
 	if sum.Sent > 0 {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"sent":          true,
