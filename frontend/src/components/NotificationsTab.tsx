@@ -47,8 +47,12 @@ export function NotificationsTab({ offline }: NotificationsTabProps) {
     mutationFn: sendTelegramTest,
     onSuccess: async (result) => {
       setSendError(null);
+      const delivery = `Berhasil ${result.sent_count} · Gagal ${result.failed_count}`;
+      const tasks = `Terlambat ${result.overdue_count} · Hari ini ${result.today_count}`;
       setSentMessage(
-        `Ringkasan terkirim. Terlambat ${result.overdue_count} · Hari ini ${result.today_count}.`
+        result.status === 'partial'
+          ? `Sebagian ringkasan terkirim. ${delivery}. ${tasks}.`
+          : `Ringkasan terkirim. ${delivery}. ${tasks}.`
       );
       await queryClient.invalidateQueries({ queryKey: ['telegram-status'] });
     },
@@ -57,7 +61,17 @@ export function NotificationsTab({ offline }: NotificationsTabProps) {
       if (err instanceof ApiError && err.status === 400) {
         setSendError('Telegram belum lengkap dikonfigurasi di .env.');
       } else if (err instanceof ApiError && err.status === 502) {
-        setSendError('Gagal mengirim ringkasan ke Telegram. Coba lagi.');
+        const sent = err.sentCount ?? 0;
+        const failed = err.failedCount ?? 0;
+        const delivery = `Berhasil ${sent} · Gagal ${failed}`;
+        const serverMsg = err.message
+          .replace(/bot\d+:[A-Za-z0-9_-]+/gi, '[token disembunyikan]')
+          .trim();
+        setSendError(
+          serverMsg && serverMsg !== 'Gagal mengirim ringkasan ke Telegram. Coba lagi.'
+            ? `${serverMsg} ${delivery}.`
+            : `Gagal mengirim ringkasan ke Telegram. ${delivery}. Coba lagi.`
+        );
       } else {
         setSendError(err instanceof ApiError ? err.message : 'Gagal mengirim ringkasan. Coba lagi.');
       }
@@ -77,11 +91,13 @@ export function NotificationsTab({ offline }: NotificationsTabProps) {
     ? 'Belum pernah'
     : lastRun.status === 'sent'
       ? 'Berhasil'
-      : lastRun.status === 'failed' || lastRun.status === 'skipped'
-        ? lastRun.status === 'failed'
+      : lastRun.status === 'partial'
+        ? 'Sebagian berhasil'
+        : lastRun.status === 'failed'
           ? 'Gagal'
-          : 'Dilewati'
-        : lastRun.status;
+          : lastRun.status === 'skipped'
+            ? 'Dilewati'
+            : lastRun.status;
   const lastPillClass = !lastRun
     ? 'is-disabled'
     : lastRun.status === 'sent'
@@ -93,7 +109,7 @@ export function NotificationsTab({ offline }: NotificationsTabProps) {
       ? '—'
       : 'Belum pernah dikirim';
   const lastSummary = lastRun
-    ? `Terlambat ${lastRun.overdue_count} · Hari ini ${lastRun.today_count}`
+    ? `Terlambat ${lastRun.overdue_count} · Hari ini ${lastRun.today_count} · Berhasil ${lastRun.sent_count ?? 0} · Gagal ${lastRun.failed_count ?? 0}`
     : 'Belum ada ringkasan terkirim.';
   const lastErrorMessage = lastRun?.error_message
     ? lastRun.error_message.replace(/bot\d+:[A-Za-z0-9_-]+/gi, '[token disembunyikan]')
@@ -136,7 +152,9 @@ export function NotificationsTab({ offline }: NotificationsTabProps) {
               <div className="notif-meta-cell">
                 <span className="notif-meta-label">Status .env</span>
                 <span className="notif-meta-value">
-                  {status?.configured ? 'Terkonfigurasi (rahasia disembunyikan)' : 'Belum lengkap di .env'}
+                  {status?.configured
+                    ? `Terkonfigurasi · ${status.target_count ?? 0} tujuan (rahasia disembunyikan)`
+                    : 'Belum lengkap di .env'}
                 </span>
               </div>
               <div className="notif-meta-cell">
@@ -225,7 +243,11 @@ Total perlu perhatian: 5 tugas aktif lintas 2 workspace.`}
           </li>
           <li className="notif-env-item">
             <code className="notif-env-key">TELEGRAM_CHAT_ID</code>
-            <span>Chat ID tujuan pengiriman (rahasia, hanya di .env mesin target).</span>
+            <span>
+              Satu chat ID, atau beberapa chat ID dipisahkan koma (mis. id-pertama,id-kedua) untuk
+              mengirim ke banyak tujuan sekaligus. Nilai duplikat dan spasi diabaikan. Rahasia, hanya
+              di .env mesin target.
+            </span>
           </li>
           <li className="notif-env-item">
             <code className="notif-env-key">TELEGRAM_DIGEST_ENABLED</code>

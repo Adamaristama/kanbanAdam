@@ -279,9 +279,11 @@ export interface TodayQuery {
 
 export interface TelegramRun {
   kind: string;
-  status: string;
+  status: 'sent' | 'partial' | 'skipped' | 'failed';
   overdue_count: number;
   today_count: number;
+  sent_count: number;
+  failed_count: number;
   error_message: string;
   sent_at: string | null;
 }
@@ -290,6 +292,7 @@ export interface TelegramStatusResponse {
   configured: boolean;
   enabled: boolean;
   active: boolean;
+  target_count: number;
   schedule_time: string;
   timezone: string;
   last_run: TelegramRun | null;
@@ -297,8 +300,12 @@ export interface TelegramStatusResponse {
 
 export interface TelegramTestResponse {
   sent: boolean;
+  status: 'sent' | 'partial' | 'failed';
   overdue_count: number;
   today_count: number;
+  sent_count: number;
+  failed_count: number;
+  total_targets: number;
   sent_at: string | null;
   last_run: TelegramRun | null;
 }

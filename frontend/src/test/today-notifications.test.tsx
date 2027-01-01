@@ -11,6 +11,7 @@ interface BackendOptions {
     configured: boolean;
     enabled: boolean;
     active: boolean;
+    target_count?: number;
     schedule_time: string;
     timezone: string;
     last_run: {
@@ -18,6 +19,8 @@ interface BackendOptions {
       status: string;
       overdue_count: number;
       today_count: number;
+      sent_count?: number;
+      failed_count?: number;
       error_message: string;
       sent_at: string | null;
     } | null;
@@ -198,6 +201,7 @@ function createBackend(opts: BackendOptions = {}) {
           configured: true,
           enabled: true,
           active: true,
+          target_count: 2,
           schedule_time: '07:00',
           timezone: 'Asia/Jakarta',
           last_run: {
@@ -205,6 +209,8 @@ function createBackend(opts: BackendOptions = {}) {
             status: 'sent',
             overdue_count: 1,
             today_count: 2,
+            sent_count: 2,
+            failed_count: 0,
             error_message: '',
             sent_at: '2026-12-31T00:00:00Z',
           },
@@ -214,7 +220,17 @@ function createBackend(opts: BackendOptions = {}) {
     if (path === '/api/notifications/telegram/test' && method === 'POST') {
       const cfg = opts.telegramTest ?? {
         status: 200,
-        body: { sent: true, overdue_count: 1, today_count: 2, sent_at: '2026-12-31T01:00:00Z', last_run: null },
+        body: {
+          sent: true,
+          status: 'sent',
+          overdue_count: 1,
+          today_count: 2,
+          sent_count: 2,
+          failed_count: 0,
+          total_targets: 2,
+          sent_at: '2026-12-31T01:00:00Z',
+          last_run: null,
+        },
       };
       return jsonResponse(cfg.body, cfg.status);
     }
@@ -419,7 +435,16 @@ describe('v2.1 Today + Notifikasi', () => {
     expect(screen.getByText('TELEGRAM_BOT_TOKEN')).toBeInTheDocument();
     expect(screen.getByText('TELEGRAM_CHAT_ID')).toBeInTheDocument();
     expect(screen.getByText(/Pratinjau Format Pesan/)).toBeInTheDocument();
-    expect(screen.getByText(/Berhasil/)).toBeInTheDocument();
+    // pill status terakhir eksak (ringkasan Berhasil/Gagal dicek terpisah di bawah)
+    const deliveryPills = document.querySelectorAll('.notif-delivery-card .notif-status-pill');
+    expect(deliveryPills).toHaveLength(1);
+    expect(deliveryPills[0]).toHaveTextContent('Berhasil');
+    // target_count aman: hitung tujuan, tanpa nilai chat ID/token
+    expect(screen.getByText(/Terkonfigurasi · 2 tujuan \(rahasia disembunyikan\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Berhasil 2 · Gagal 0/)).toBeInTheDocument();
+    expect(screen.getByText(/dipisahkan koma/)).toBeInTheDocument();
+    expect(screen.queryByText(/123456789/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/-987654321/)).not.toBeInTheDocument();
 
     // nol input untuk token/chat id di seluruh dialog
     const dialog = screen.getByRole('dialog');
@@ -430,7 +455,67 @@ describe('v2.1 Today + Notifikasi', () => {
     await waitFor(() =>
       expect(callsTo(backend.fetchMock, '/api/notifications/telegram/test', 'POST')).toHaveLength(1)
     );
-    expect(await screen.findByText(/Ringkasan terkirim/)).toBeInTheDocument();
+    const successBanner = await screen.findByText(/Ringkasan terkirim\. Berhasil 2 · Gagal 0/);
+    expect(successBanner).toHaveTextContent('Terlambat 1 · Hari ini 2');
+  });
+
+  it('NotificationsTab partial: pill Sebagian berhasil + angka Berhasil/Gagal', async () => {
+    const user = userEvent.setup();
+    createBackend({
+      telegramStatus: {
+        configured: true,
+        enabled: true,
+        active: true,
+        target_count: 2,
+        schedule_time: '07:00',
+        timezone: 'Asia/Jakarta',
+        last_run: {
+          kind: 'scheduled',
+          status: 'partial',
+          overdue_count: 1,
+          today_count: 2,
+          sent_count: 1,
+          failed_count: 1,
+          error_message: 'Sebagian pengiriman gagal: 1 berhasil, 1 gagal.',
+          sent_at: '2026-12-31T00:00:00Z',
+        },
+      },
+    });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pribadi' });
+    await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
+    await user.click(await screen.findByRole('tab', { name: 'Notifikasi' }));
+    expect(await screen.findByText('Sebagian berhasil')).toBeInTheDocument();
+    expect(screen.getByText(/Terlambat 1 · Hari ini 2 · Berhasil 1 · Gagal 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Sebagian pengiriman gagal: 1 berhasil, 1 gagal\./)).toBeInTheDocument();
+  });
+
+  it('NotificationsTab Kirim Ringkasan parsial 200: umpan balik Sebagian + Berhasil/Gagal', async () => {
+    const user = userEvent.setup();
+    createBackend({
+      telegramTest: {
+        status: 200,
+        body: {
+          sent: true,
+          status: 'partial',
+          overdue_count: 1,
+          today_count: 2,
+          sent_count: 1,
+          failed_count: 1,
+          total_targets: 2,
+          sent_at: '2026-12-31T01:00:00Z',
+          last_run: null,
+        },
+      },
+    });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pribadi' });
+    await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
+    await user.click(await screen.findByRole('tab', { name: 'Notifikasi' }));
+    await user.click(await screen.findByRole('button', { name: 'Kirim Ringkasan Sekarang' }));
+    expect(
+      await screen.findByText(/Sebagian ringkasan terkirim\. Berhasil 1 · Gagal 1/)
+    ).toBeInTheDocument();
   });
 
   it('NotificationsTab belum dikonfigurasi: pill Belum dikonfigurasi di .env + tombol disabled + lock reason', async () => {
@@ -487,6 +572,8 @@ describe('v2.1 Today + Notifikasi', () => {
     );
     expect(screen.queryByText(/AAE-xyz_token/)).not.toBeInTheDocument();
     expect(screen.getByText(/\[token disembunyikan\]/)).toBeInTheDocument();
+    expect(screen.getByText('Gagal')).toBeInTheDocument();
+    expect(screen.getByText(/Berhasil 0 · Gagal 0/)).toBeInTheDocument();
   });
 
   it('invalidasi today: create dari Papan memicu refetch /api/tasks/today (badge Hari Ini sinkron)', async () => {
@@ -530,14 +617,32 @@ describe('v2.1 Today + Notifikasi', () => {
   it('NotificationsTab error kirim teredaksi (502) tampil tanpa dialog tertutup', async () => {
     const user = userEvent.setup();
     createBackend({
-      telegramTest: { status: 502, body: { error: 'upstream gagal', sent: false } },
+      telegramTest: {
+        status: 502,
+        body: {
+          error: 'Semua pengiriman gagal: 0 berhasil, 2 gagal.',
+          sent: false,
+          status: 'failed',
+          overdue_count: 1,
+          today_count: 2,
+          sent_count: 0,
+          failed_count: 2,
+          total_targets: 2,
+          sent_at: '2026-12-31T01:00:00Z',
+          last_run: null,
+        },
+      },
     });
     render(<App />);
     await screen.findByRole('heading', { name: 'Pribadi' });
     await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
     await user.click(await screen.findByRole('tab', { name: 'Notifikasi' }));
     await user.click(await screen.findByRole('button', { name: 'Kirim Ringkasan Sekarang' }));
-    expect(await screen.findByText('Gagal mengirim ringkasan ke Telegram. Coba lagi.')).toBeInTheDocument();
+    // pesan 502 server teredaksi diteruskan + angka berhasil/gagal, bukan generik tanpa angka
+    expect(await screen.findByText(/Semua pengiriman gagal: 0 berhasil, 2 gagal\. Berhasil 0 · Gagal 2/)).toBeInTheDocument();
+    expect(screen.queryByText('Gagal mengirim ringkasan ke Telegram. Coba lagi.')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // nol bocoran chat ID/token lebih luas: contoh panduan koma tidak ikut tampil sebagai nilai
+    expect(screen.queryByText(/bot\d+:/i)).not.toBeInTheDocument();
   });
 });

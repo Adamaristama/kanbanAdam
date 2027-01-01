@@ -50,6 +50,9 @@ type ApiContext =
 
 export class ApiError extends Error {
   status: number;
+  sentCount?: number;
+  failedCount?: number;
+  totalTargets?: number;
 
   constructor(status: number, message: string) {
     super(message);
@@ -129,7 +132,30 @@ async function request<T>(path: string, init: RequestInit = {}, options: Request
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, friendlyMessage(response.status, options.context ?? 'generic'));
+    const fallback = friendlyMessage(response.status, options.context ?? 'generic');
+    // Telegram 502 membawa pesan teredaksi + angka multi-chat; teruskan, jangan timpa generik.
+    if (response.status === 502 && (options.context ?? 'generic') === 'notifications') {
+      try {
+        const body = (await response.json()) as {
+          error?: unknown;
+          sent_count?: unknown;
+          failed_count?: unknown;
+          total_targets?: unknown;
+        };
+        const err = new ApiError(
+          502,
+          typeof body.error === 'string' && body.error.trim() !== '' ? body.error : fallback
+        );
+        if (typeof body.sent_count === 'number') err.sentCount = body.sent_count;
+        if (typeof body.failed_count === 'number') err.failedCount = body.failed_count;
+        if (typeof body.total_targets === 'number') err.totalTargets = body.total_targets;
+        throw err;
+      } catch (parseErr) {
+        if (parseErr instanceof ApiError) throw parseErr;
+        throw new ApiError(response.status, fallback);
+      }
+    }
+    throw new ApiError(response.status, fallback);
   }
 
   if (response.status === 204) {
