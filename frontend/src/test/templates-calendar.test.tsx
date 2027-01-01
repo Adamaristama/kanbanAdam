@@ -660,6 +660,12 @@ describe('kalender deadline 4C', () => {
   beforeEach(() => {
     queryClient.clear();
     setPath('/');
+    // Tanggal tetap di tengah bulan: fixture rentang memakai tgl 1–3 bulan berjalan,
+    // dan "Hari Ini"/"Terlambat" mengasumsikan today terpisah dari rentang itu.
+    // Pakai pola sama seperti card-details.test.tsx (hanya Date yang dipalsukan,
+    // timer asli tetap jalan agar user-event/waitFor bekerja).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-15T05:00:00Z'));
   });
 
   afterEach(() => {
