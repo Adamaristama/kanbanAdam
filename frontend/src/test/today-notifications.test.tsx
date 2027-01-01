@@ -443,6 +443,12 @@ describe('v2.1 Today + Notifikasi', () => {
     expect(screen.getByText(/Terkonfigurasi · 2 tujuan \(rahasia disembunyikan\)/)).toBeInTheDocument();
     expect(screen.getByText(/Berhasil 2 · Gagal 0/)).toBeInTheDocument();
     expect(screen.getByText(/dipisahkan koma/)).toBeInTheDocument();
+    expect(screen.getByText(/chat_id:topic_id/)).toBeInTheDocument();
+    expect(screen.getByText(/chat_id maupun chat_id:topic_id/)).toBeInTheDocument();
+    expect(screen.queryByText(/bot\d+:/i)).not.toBeInTheDocument();
+    const securityNote = document.querySelector('.notif-security-note');
+    expect(securityNote).not.toBeNull();
+    expect(securityNote).toHaveTextContent(/token, chat ID, dan topic ID tidak pernah ditampilkan atau diinput di UI/i);
     expect(screen.queryByText(/123456789/)).not.toBeInTheDocument();
     expect(screen.queryByText(/-987654321/)).not.toBeInTheDocument();
 

@@ -244,9 +244,10 @@ Total perlu perhatian: 5 tugas aktif lintas 2 workspace.`}
           <li className="notif-env-item">
             <code className="notif-env-key">TELEGRAM_CHAT_ID</code>
             <span>
-              Satu chat ID, atau beberapa chat ID dipisahkan koma (mis. id-pertama,id-kedua) untuk
-              mengirim ke banyak tujuan sekaligus. Nilai duplikat dan spasi diabaikan. Rahasia, hanya
-              di .env mesin target.
+              Satu chat ID, atau beberapa tujuan dipisahkan koma. Gunakan format chat_id maupun
+              chat_id:topic_id untuk grup bertopic (mis. chat_id:topic_id,id-kedua) untuk mengirim ke
+              banyak tujuan sekaligus. Nilai duplikat dan spasi diabaikan. Rahasia, hanya di .env mesin
+              target.
             </span>
           </li>
           <li className="notif-env-item">
@@ -261,8 +262,8 @@ Total perlu perhatian: 5 tugas aktif lintas 2 workspace.`}
         <div className="notif-security-note">
           <LockIcon size={14} />
           <span>
-            Nilai token dan chat ID tidak pernah ditampilkan atau diinput di UI. Isi variabel hanya
-            di berkas .env pada mesin target.
+            Nilai token, chat ID, dan topic ID tidak pernah ditampilkan atau diinput di UI. Isi
+            variabel hanya di berkas .env pada mesin target.
           </span>
         </div>
       </section>
