@@ -247,6 +247,78 @@ export interface WorkspaceResponse {
   item: Workspace;
 }
 
+// Paket Produktivitas Harian v2.1 (D-24..D-27)
+export interface TodayTaskItem extends Task {
+  workspace_name: string;
+  done_column_id: number | null;
+}
+
+export interface TodayCounts {
+  overdue: number;
+  due_today: number;
+  total: number;
+  semua: number;
+  tinggi: number;
+  sedang: number;
+  rendah: number;
+}
+
+export interface TodayResponse {
+  today: string;
+  timezone: string;
+  overdue: TodayTaskItem[];
+  due_today: TodayTaskItem[];
+  counts: TodayCounts;
+}
+
+export interface TodayQuery {
+  q?: string;
+  priority?: string;
+  workspaceId?: number | null;
+}
+
+export interface TelegramRun {
+  kind: string;
+  status: string;
+  overdue_count: number;
+  today_count: number;
+  error_message: string;
+  sent_at: string | null;
+}
+
+export interface TelegramStatusResponse {
+  configured: boolean;
+  enabled: boolean;
+  active: boolean;
+  schedule_time: string;
+  timezone: string;
+  last_run: TelegramRun | null;
+}
+
+export interface TelegramTestResponse {
+  sent: boolean;
+  overdue_count: number;
+  today_count: number;
+  sent_at: string | null;
+  last_run: TelegramRun | null;
+}
+
+export interface ArchiveColumnTasksResponse {
+  archived_count: number;
+  column_id: number;
+}
+
+export interface TransferTaskInput {
+  target_workspace_id: number;
+  target_column_id: number;
+}
+
+export interface TransferTaskResponse {
+  item: TaskDetail;
+  cleared_labels: number;
+  cleared_custom_fields: number;
+}
+
 export interface AuthResponse {
   authenticated: boolean;
   username: string;

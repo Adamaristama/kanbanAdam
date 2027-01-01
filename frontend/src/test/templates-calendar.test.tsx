@@ -381,7 +381,7 @@ describe('template kartu & workspace 4C', () => {
     setPath('/');
   });
 
-  it('Atur Papan punya 3 tab penuh; preset read-only; CRUD template kartu', async () => {
+  it('Atur Papan punya 4 tab penuh (v2.1 +Notifikasi); preset read-only; CRUD template kartu', async () => {
     const user = userEvent.setup();
     const backend = createBackend({
       cardTemplates: [
@@ -401,13 +401,13 @@ describe('template kartu & workspace 4C', () => {
     await user.click(screen.getAllByRole('button', { name: 'Atur Papan' })[0]);
     expect(await screen.findByRole('heading', { name: 'Atur Papan' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Kelola Kolom', 'Template', 'Custom Field']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Kelola Kolom', 'Template', 'Custom Field', 'Notifikasi']);
 
     await user.click(screen.getByRole('tab', { name: 'Template' }));
     expect(await screen.findByText('Template Kartu (Global)')).toBeInTheDocument();
     expect(screen.getByText('Template Workspace')).toBeInTheDocument();
     expect(document.querySelector('.sidebar-settings-sub')?.textContent).toBe(
-      'Kolom, Template, Field'
+      'Kolom, Template, Field, Notifikasi'
     );
 
     const presetCard = document.querySelector('[data-ws-template="1"]') as HTMLElement;

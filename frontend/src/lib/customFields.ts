@@ -38,8 +38,18 @@ export function formatTanggalRingkas(value: string): string {
 export function isValidAngka(raw: string): boolean {
   const value = raw.trim();
   if (!/^-?\d+(\.\d+)?$/.test(value)) return false;
-  const num = Number(value);
-  if (!Number.isFinite(num) || Math.abs(num) > 1e15) return false;
-  const fraction = value.split('.')[1] ?? '';
-  return fraction.length <= 6;
+  const body = value.replace(/^-/, '');
+  const dotIndex = body.indexOf('.');
+  const intRaw = dotIndex >= 0 ? body.slice(0, dotIndex) : body;
+  const fracPart = dotIndex >= 0 ? body.slice(dotIndex + 1) : '';
+  if (fracPart.length > 6) return false;
+  // Digit-exact bound |v| <= 1e15 (identik backend): float64 tidak dapat
+  // membedakan 1000000000000000.000001 dari 1e15.
+  const intPart = intRaw.replace(/^0+/, '') || '0';
+  if (intPart.length > 16) return false;
+  if (intPart.length === 16) {
+    if (intPart !== '1000000000000000') return false;
+    if (/[1-9]/.test(fracPart)) return false;
+  }
+  return true;
 }

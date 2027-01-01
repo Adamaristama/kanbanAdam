@@ -4,9 +4,10 @@ import type { CardTemplate, Column, WorkspaceTemplate } from '../lib/types';
 import { ColumnManagerTab } from './ColumnManagerTab';
 import { TemplatesTab } from './TemplatesTab';
 import { CustomFieldsTab } from './CustomFieldsTab';
+import { NotificationsTab } from './NotificationsTab';
 import { CloseIcon, SettingsIcon } from './Icons';
 
-export type BoardSettingsTab = 'columns' | 'templates' | 'custom-fields';
+export type BoardSettingsTab = 'columns' | 'templates' | 'custom-fields' | 'notifications';
 
 interface BoardSettingsDialogProps {
   open: boolean;
@@ -92,10 +93,19 @@ export function BoardSettingsDialog({
               >
                 Custom Field
               </button>
+              <button
+                type="button"
+                className="settings-tab"
+                role="tab"
+                aria-selected={tab === 'notifications'}
+                onClick={() => setTab('notifications')}
+              >
+                Notifikasi
+              </button>
             </div>
           </header>
           <Dialog.Description className="sr-only">
-            Atur papan: kelola kolom workspace, template kartu atau workspace, dan custom field.
+            Atur papan: kelola kolom workspace, template kartu atau workspace, custom field, dan notifikasi.
           </Dialog.Description>
           {tab === 'columns' ? (
             <ColumnManagerTab workspaceId={workspaceId} columns={columns} offline={offline} />
@@ -105,6 +115,8 @@ export function BoardSettingsDialog({
               onUseCardTemplate={onUseCardTemplate}
               onUseWorkspaceTemplate={onUseWorkspaceTemplate}
             />
+          ) : tab === 'notifications' ? (
+            <NotificationsTab offline={offline} />
           ) : (
             <CustomFieldsTab workspaceId={workspaceId} workspaceName={workspaceName} offline={offline} />
           )}

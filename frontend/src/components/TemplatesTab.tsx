@@ -481,7 +481,7 @@ function WorkspaceTemplateForm({ editing, offline, onDone, onCancel }: Workspace
               {draft.field_type === 'pilihan' && (
                 <div className="field">
                   <label htmlFor={`tpl-ws-field-options-${index}`}>
-                    Opsi pilihan (satu opsi per baris)
+                    Opsi pilihan (satu opsi per baris atau pisahkan dengan koma)
                   </label>
                   <textarea
                     id={`tpl-ws-field-options-${index}`}

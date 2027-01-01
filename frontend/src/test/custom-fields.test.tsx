@@ -952,7 +952,7 @@ describe('custom field 4D', () => {
     await user.click(screen.getByRole('button', { name: '+ Tambah Custom Field' }));
     await user.type(screen.getByLabelText('Nama field 2'), 'Kanal');
     await user.selectOptions(screen.getByLabelText('Tipe field 2'), 'pilihan');
-    await user.type(screen.getByLabelText(/Opsi pilihan \(satu opsi per baris\)/), 'Blog{enter}Video');
+    await user.type(screen.getByLabelText(/Opsi pilihan \(satu opsi per baris atau pisahkan dengan koma\)/), 'Blog{enter}Video');
     await user.click(screen.getByRole('button', { name: 'Simpan Template' }));
 
     await waitFor(() =>

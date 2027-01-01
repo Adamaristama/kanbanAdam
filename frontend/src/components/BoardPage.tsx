@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, WifiOff } from 'lucide-react';
 import {
   ApiError,
+  archiveColumnTasks,
   createTask,
   createWorkspace,
   deleteTask,
@@ -13,6 +14,7 @@ import {
   listCustomFields,
   listLabels,
   listTasks,
+  listTodayTasks,
   listWorkspaces,
   moveTask,
   restoreTask,
@@ -39,6 +41,7 @@ import { TaskDetailPanel } from './TaskDetailPanel';
 import { LabelManagerDialog } from './LabelManagerDialog';
 import { BoardSettingsDialog, type BoardSettingsTab } from './BoardSettingsDialog';
 import { CalendarView } from './CalendarView';
+import { TodayView } from './TodayView';
 import { ArchiveView } from './ArchiveView';
 import { DeleteConfirmDialog } from './DeleteConfirmDialog';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -64,11 +67,14 @@ import {
 } from './Icons';
 import type { CardTemplate, WorkspaceTemplate } from '../lib/types';
 
-type CreateDialogState = { columnId: number; template?: CardTemplate; dueDate?: string } | null;
-type ViewMode = 'board' | 'calendar' | 'archive';
+type CreateDialogState =
+  | { columnId: number; template?: CardTemplate; dueDate?: string; workspaceId?: number | null }
+  | null;
+type ViewMode = 'today' | 'board' | 'calendar' | 'archive';
 
 function initialViewFromUrl(): ViewMode {
   const tab = new URLSearchParams(window.location.search).get('tab');
+  if (tab === 'today') return 'today';
   if (tab === 'calendar') return 'calendar';
   if (tab === 'archive') return 'archive';
   return 'board';
@@ -170,6 +176,10 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   );
   const [workspaceSheetOpen, setWorkspaceSheetOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [todayWsFilter, setTodayWsFilter] = useState<number | null>(null);
+  const [archiveDoneColumn, setArchiveDoneColumn] = useState<Column | null>(null);
+  const [archiveDoneError, setArchiveDoneError] = useState<string | null>(null);
+  const [archiveDoneSuccess, setArchiveDoneSuccess] = useState<string | null>(null);
   const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<Workspace | null>(null);
   const [workspaceSheetError, setWorkspaceSheetError] = useState<string | null>(null);
   const boardRef = useRef<HTMLElement | null>(null);
@@ -249,6 +259,49 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   });
   const customFields = customFieldsQuery.data ?? [];
 
+  const dialogWorkspaceId = dialogState?.workspaceId ?? null;
+  const dialogTargetWorkspaceId =
+    dialogWorkspaceId !== null && dialogWorkspaceId !== activeWorkspaceId ? dialogWorkspaceId : null;
+  const dialogColumnsQuery = useQuery({
+    queryKey: ['columns', dialogTargetWorkspaceId],
+    queryFn: () => listColumns(dialogTargetWorkspaceId ?? 0),
+    enabled: dialogTargetWorkspaceId !== null,
+  });
+  const dialogLabelsQuery = useQuery({
+    queryKey: ['labels', dialogTargetWorkspaceId],
+    queryFn: () => listLabels(dialogTargetWorkspaceId ?? 0),
+    enabled: dialogTargetWorkspaceId !== null,
+  });
+  const dialogColumns = dialogTargetWorkspaceId === null ? columns : (dialogColumnsQuery.data ?? []);
+  const dialogLabels = dialogTargetWorkspaceId === null ? labels : (dialogLabelsQuery.data ?? []);
+  const dialogWorkspaceName =
+    dialogTargetWorkspaceId === null
+      ? (activeWorkspace?.name ?? '')
+      : (workspaces.find((ws) => ws.id === dialogTargetWorkspaceId)?.name ?? activeWorkspace?.name ?? '');
+
+  async function openTodayAddTask() {
+    const targetWorkspaceId = todayWsFilter ?? activeWorkspaceId;
+    if (targetWorkspaceId === null) return;
+    if (targetWorkspaceId === activeWorkspaceId) {
+      if (firstColumnId !== null) setDialogState({ columnId: firstColumnId, workspaceId: targetWorkspaceId });
+      return;
+    }
+    try {
+      const targetColumns = await queryClient.fetchQuery({
+        queryKey: ['columns', targetWorkspaceId],
+        queryFn: () => listColumns(targetWorkspaceId),
+      });
+      const first = targetColumns[0]?.id ?? null;
+      if (first !== null) {
+        setDialogState({ columnId: first, workspaceId: targetWorkspaceId });
+      }
+    } catch (err) {
+      setActionMessage(
+        err instanceof ApiError ? err.message : 'Gagal memuat kolom workspace tujuan. Coba lagi.'
+      );
+    }
+  }
+
   useEffect(() => {
     if (labelId === null || !labelsQuery.isSuccess) return;
     if (!labels.some((label) => label.id === labelId)) {
@@ -265,6 +318,24 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       previousQuery?.queryKey[1] === activeWorkspaceId ? previousData : undefined,
   });
 
+  const todayBadgeQuery = useQuery({
+    queryKey: ['today', '', '', null],
+    queryFn: () => listTodayTasks({}),
+  });
+  const todayTotalCount = todayBadgeQuery.data?.counts.total ?? 0;
+
+  const archiveColumnMutation = useMutation({
+    mutationFn: (columnId: number) => archiveColumnTasks(columnId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['columns'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
+      ]);
+    },
+  });
+
   const archiveQuery = useQuery({
     queryKey: ['tasks', 'archive', activeWorkspaceId],
     queryFn: () => listTasks(activeWorkspaceId ?? 0, '', '', null, true),
@@ -278,6 +349,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
         queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
     },
   });
@@ -290,6 +362,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
     },
   });
@@ -310,6 +383,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
     },
   });
@@ -322,6 +396,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
     },
   });
@@ -334,6 +409,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         queryClient.invalidateQueries({ queryKey: ['task'] }),
         queryClient.invalidateQueries({ queryKey: ['columns'] }),
         queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+        queryClient.invalidateQueries({ queryKey: ['today'] }),
       ]);
     },
   });
@@ -420,6 +496,9 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
   const activeLabel = labelId !== null ? labels.find((label) => label.id === labelId) ?? null : null;
 
   function filterCount(value: '' | TaskPriority): number {
+    if (view === 'today' && todayBadgeQuery.data) {
+      return todayBadgeQuery.data.counts[value === '' ? 'semua' : value];
+    }
     return serverCounts[value === '' ? 'semua' : value];
   }
 
@@ -485,6 +564,27 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     openSettings('custom-fields');
   }
 
+  function openNotifications() {
+    openSettings('notifications');
+  }
+
+  async function handleArchiveDoneConfirm() {
+    if (!archiveDoneColumn) return;
+    const column = archiveDoneColumn;
+    setArchiveDoneError(null);
+    try {
+      const result = await archiveColumnMutation.mutateAsync(column.id);
+      setArchiveDoneColumn(null);
+      setArchiveDoneSuccess(
+        `${result.archived_count} kartu dari kolom ${column.name} dipindahkan ke Arsip.`
+      );
+    } catch (err) {
+      setArchiveDoneError(
+        err instanceof ApiError ? err.message : 'Gagal mengarsipkan semua kartu. Coba lagi.'
+      );
+    }
+  }
+
   function handleUseCardTemplate(template: CardTemplate) {
     setSettingsOpen(false);
     if (firstColumnId !== null) {
@@ -509,10 +609,11 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
 
   async function handleFormSubmit(input: TaskInput) {
     try {
-      if (activeWorkspaceId === null) {
+      const targetWorkspaceId = dialogState?.workspaceId ?? activeWorkspaceId;
+      if (targetWorkspaceId === null) {
         throw new Error('Workspace aktif belum siap.');
       }
-      await createMutation.mutateAsync({ ...input, workspace_id: activeWorkspaceId });
+      await createMutation.mutateAsync({ ...input, workspace_id: targetWorkspaceId });
       setDialogState(null);
       setActionMessage(null);
     } catch (err) {
@@ -1025,6 +1126,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
     onOpenColumns: openColumns,
     onOpenTemplates: openTemplates,
     onOpenCustomFields: openCustomFields,
+    onOpenNotifications: openNotifications,
   };
   const activeAddTemplateProps = {
     addTemplate: workspaceAddTemplate,
@@ -1076,7 +1178,7 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               <SettingsIcon size={15} />
               <span>Atur Papan</span>
             </span>
-            <span className="sidebar-settings-sub">Kolom, Template, Field</span>
+            <span className="sidebar-settings-sub">Kolom, Template, Field, Notifikasi</span>
           </button>
           <button
             type="button"
@@ -1114,9 +1216,13 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   ? 'Arsip Tugas'
                   : view === 'calendar'
                     ? 'Kalender Deadline'
-                    : 'Papan Tugas'}
+                    : view === 'today'
+                      ? 'Lintas Semua Workspace'
+                      : 'Papan Tugas'}
               </p>
-              <h1 className="page-title">{activeWorkspace?.name ?? 'Papan Tugas'}</h1>
+              <h1 className="page-title">
+                {view === 'today' ? 'Hari Ini' : (activeWorkspace?.name ?? 'Papan Tugas')}
+              </h1>
             </div>
             <div className="topbar-actions topbar-actions-group">
               <div className="view-segmented" role="tablist" aria-label="Tampilan papan desktop">
@@ -1124,8 +1230,20 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   type="button"
                   className="view-seg-btn"
                   role="tab"
+                  aria-selected={view === 'today'}
+                  onClick={() => changeView('today')}
+                >
+                  <CalendarIcon size={14} />
+                  <span>Hari Ini</span>
+                  {todayTotalCount > 0 && (
+                    <span className="view-seg-badge is-overdue tabular-nums">{todayTotalCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="view-seg-btn"
+                  role="tab"
                   aria-selected={view === 'board'}
-                  aria-pressed={view === 'board'}
                   onClick={() => changeView('board')}
                 >
                   <BoardIcon size={14} />
@@ -1136,7 +1254,6 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                   className="view-seg-btn"
                   role="tab"
                   aria-selected={view === 'calendar'}
-                  aria-pressed={view === 'calendar'}
                   onClick={() => changeView('calendar')}
                 >
                   <CalendarIcon size={14} />
@@ -1187,11 +1304,15 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
               </div>
               <span className="toolbar-label">Prioritas</span>
               {renderFilters('Filter prioritas')}
-              <span className="toolbar-divider" aria-hidden="true" />
-              <div className="label-filter-wrap">
-                <span className="toolbar-label">Label:</span>
-                {renderLabelFilters('Filter label')}
-              </div>
+              {view !== 'today' && (
+                <>
+                  <span className="toolbar-divider" aria-hidden="true" />
+                  <div className="label-filter-wrap">
+                    <span className="toolbar-label">Label:</span>
+                    {renderLabelFilters('Filter label')}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </header>
@@ -1235,8 +1356,20 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                 type="button"
                 className="view-seg-btn"
                 role="tab"
+                aria-selected={view === 'today'}
+                onClick={() => changeView('today')}
+              >
+                <CalendarIcon size={14} />
+                <span>Hari Ini</span>
+                {todayTotalCount > 0 && (
+                  <span className="view-seg-badge is-overdue tabular-nums">{todayTotalCount}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="view-seg-btn"
+                role="tab"
                 aria-selected={view === 'board'}
-                aria-pressed={view === 'board'}
                 onClick={() => changeView('board')}
               >
                 <BoardIcon size={14} />
@@ -1247,7 +1380,6 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                 className="view-seg-btn"
                 role="tab"
                 aria-selected={view === 'calendar'}
-                aria-pressed={view === 'calendar'}
                 onClick={() => changeView('calendar')}
               >
                 <CalendarIcon size={14} />
@@ -1342,7 +1474,42 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
             </div>
           )}
 
-          {view === 'archive' ? (
+          {archiveDoneSuccess && (
+            <div className="banner banner-success" role="status">
+              <p>{archiveDoneSuccess}</p>
+              <button
+                type="button"
+                className="text-btn"
+                aria-label="Tutup pesan arsip massal"
+                onClick={() => setArchiveDoneSuccess(null)}
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+          )}
+
+          {view === 'today' ? (
+            <TodayView
+              q={trimmedQ}
+              priority={priority}
+              workspaceId={todayWsFilter}
+              workspaces={workspaces}
+              offline={!online}
+              onWorkspaceFilterChange={setTodayWsFilter}
+              onOpenTask={(taskId) => setDetailTaskId(taskId)}
+              onGoToBoard={() => changeView('board')}
+              onAddTask={() => {
+                void openTodayAddTask();
+              }}
+              onResetFilters={() => {
+                setQ('');
+                setPriority('');
+                setTodayWsFilter(null);
+                setLabelId(null);
+              }}
+              onActionError={(message) => setActionMessage(message)}
+            />
+          ) : view === 'archive' ? (
             <ArchiveView
               workspaceName={activeWorkspace?.name ?? ''}
               tasks={archiveQuery.data?.items ?? []}
@@ -1462,6 +1629,28 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
                             </button>
                           </div>
                         </header>
+
+                        {view === 'board' && column.is_done && column.task_count > 0 && (
+                          <div className="column-done-actions">
+                            <span className="column-done-summary tabular-nums">
+                              {column.task_count} kartu selesai
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-archive-all"
+                              aria-label={`Arsipkan semua kartu di kolom ${column.name}`}
+                              disabled={!online || controlsDisabled}
+                              title={!online ? 'Arsip massal dinonaktifkan saat offline.' : undefined}
+                              onClick={() => {
+                                setArchiveDoneError(null);
+                                setArchiveDoneColumn(column);
+                              }}
+                            >
+                              <ArchiveIcon size={13} />
+                              <span>Arsipkan semua</span>
+                            </button>
+                          </div>
+                        )}
 
                         {dragState && isTarget && list.length === 0 ? (
                           <div className="dnd-placeholder">
@@ -1599,14 +1788,14 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         </button>
       </nav>
 
-      {dialogState && firstColumnId !== null && (
+      {dialogState && (dialogTargetWorkspaceId !== null || firstColumnId !== null) && (
         <TaskFormDialog
-          key={`create-${dialogState.columnId}-${dialogState.template?.id ?? 'none'}-${dialogState.dueDate ?? ''}`}
+          key={`create-${dialogState.workspaceId ?? 'active'}-${dialogState.columnId}-${dialogState.template?.id ?? 'none'}-${dialogState.dueDate ?? ''}`}
           open
           defaultColumnId={dialogState.columnId}
-          columns={columns}
-          workspaceName={activeWorkspace?.name ?? ''}
-          labels={labels}
+          columns={dialogColumns}
+          workspaceName={dialogWorkspaceName}
+          labels={dialogLabels}
           offline={!online}
           initialTemplate={dialogState.template ?? null}
           defaultDueDate={dialogState.dueDate ?? ''}
@@ -1618,14 +1807,20 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
       <TaskDetailPanel
         key={detailTaskId ?? 'closed'}
         taskId={detailTaskId}
+        workspaceId={activeWorkspaceId}
         workspaceName={activeWorkspace?.name ?? ''}
         columns={columns}
         labels={labels}
         customFields={customFields}
+        workspaces={workspaces}
         offline={!online}
+        onOpenTask={(taskId) => setDetailTaskId(taskId)}
         onClose={() => setDetailTaskId(null)}
         onNotFound={handleDetailNotFound}
         onRequestDelete={(task) => setDeleteTarget(task)}
+        onRequestWorkspaceContext={(wsId) => {
+          if (wsId !== activeWorkspaceId) selectWorkspace(wsId);
+        }}
         onOpenLabels={() => {
           setDetailTaskId(null);
           setLabelManagerOpen(true);
@@ -1667,6 +1862,72 @@ export function BoardPage({ onLogout, logoutError, loggingOut = false }: BoardPa
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />
+
+      <Dialog.Root
+        open={archiveDoneColumn !== null}
+        onOpenChange={(open) => {
+          if (!open && !archiveColumnMutation.isPending) {
+            setArchiveDoneColumn(null);
+            setArchiveDoneError(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content className="archive-done-dialog" aria-modal="true" role="alertdialog">
+            <Dialog.Title className="modal-title">Arsipkan semua kartu selesai?</Dialog.Title>
+            <Dialog.Description className="confirm-question" id="archive-done-question">
+              {archiveDoneColumn
+                ? `Arsipkan ${archiveDoneColumn.task_count} kartu aktif di kolom ${archiveDoneColumn.name}?`
+                : ''}
+            </Dialog.Description>
+            {archiveDoneColumn && (
+              <>
+                <p className="confirm-note">
+                  Kartu yang diarsipkan masih dapat dipulihkan dari Arsip kapan saja.
+                  {isFiltered
+                    ? ` Seluruh ${archiveDoneColumn.task_count} kartu aktif di kolom ini akan diarsipkan, termasuk yang tidak tampil karena filter aktif.`
+                    : ''}
+                </p>
+                {!isFiltered && (
+                  <ul className="confirm-preview-list">
+                    {(columnTasks.get(archiveDoneColumn.id) ?? []).slice(0, 3).map((task) => (
+                      <li key={task.id}>{task.title}</li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+            {archiveDoneError && (
+              <p className="inline-error" role="alert">
+                {archiveDoneError}
+              </p>
+            )}
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setArchiveDoneColumn(null);
+                  setArchiveDoneError(null);
+                }}
+                disabled={archiveColumnMutation.isPending}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn-primary btn-inline"
+                aria-busy={archiveColumnMutation.isPending || undefined}
+                onClick={() => void handleArchiveDoneConfirm()}
+                disabled={!online || archiveColumnMutation.isPending}
+              >
+                {archiveColumnMutation.isPending ? 'Mengarsipkan...' : 'Arsipkan Semua'}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <Dialog.Root
         open={workspaceSheetOpen}

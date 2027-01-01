@@ -1,4 +1,5 @@
 import type {
+  ArchiveColumnTasksResponse,
   Attachment,
   AuthResponse,
   CardTemplate,
@@ -21,6 +22,12 @@ import type {
   TaskDetail,
   TaskListResponse,
   TaskPatch,
+  TelegramStatusResponse,
+  TelegramTestResponse,
+  TodayQuery,
+  TodayResponse,
+  TransferTaskInput,
+  TransferTaskResponse,
   Workspace,
   WorkspaceInput,
   WorkspaceResponse,
@@ -38,6 +45,7 @@ type ApiContext =
   | 'labels'
   | 'templates'
   | 'custom-fields'
+  | 'notifications'
   | 'generic';
 
 export class ApiError extends Error {
@@ -83,7 +91,12 @@ function friendlyMessage(status: number, context: ApiContext): string {
     if (context === 'labels') return 'Data label tidak valid.';
     if (context === 'custom-fields') return 'Data custom field tidak valid.';
     if (context === 'templates') return 'Data template tidak valid.';
+    if (context === 'notifications') return 'Telegram belum lengkap dikonfigurasi di .env.';
     return 'Permintaan tidak valid.';
+  }
+  if (status === 502) {
+    if (context === 'notifications') return 'Gagal mengirim ringkasan ke Telegram. Coba lagi.';
+    return 'Layanan eksternal tidak tersedia. Coba lagi.';
   }
   if (status === 409) return 'Permintaan bertentangan dengan data saat ini.';
   return 'Terjadi kesalahan pada server. Coba lagi.';
@@ -460,6 +473,62 @@ export function patchTaskCustomFields(
   return request<{ items: TaskCustomFieldValue[] }>(
     `/api/tasks/${taskId}/custom-fields`,
     { method: 'PATCH', body: JSON.stringify({ values }) },
+    { context: 'tasks' }
+  );
+}
+
+// Paket Produktivitas Harian v2.1 (D-24..D-27)
+export function listTodayTasks(query: TodayQuery = {}): Promise<TodayResponse> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.priority) params.set('priority', query.priority);
+  if (query.workspaceId !== null && query.workspaceId !== undefined) {
+    params.set('workspace_id', String(query.workspaceId));
+  }
+  const suffix = params.toString();
+  return request<TodayResponse>(
+    suffix ? `/api/tasks/today?${suffix}` : '/api/tasks/today',
+    {},
+    { context: 'tasks' }
+  );
+}
+
+export function getTelegramStatus(): Promise<TelegramStatusResponse> {
+  return request<TelegramStatusResponse>(
+    '/api/notifications/telegram/status',
+    {},
+    { context: 'notifications' }
+  );
+}
+
+export function sendTelegramTest(): Promise<TelegramTestResponse> {
+  return request<TelegramTestResponse>(
+    '/api/notifications/telegram/test',
+    { method: 'POST' },
+    { context: 'notifications' }
+  );
+}
+
+export function archiveColumnTasks(columnId: number): Promise<ArchiveColumnTasksResponse> {
+  return request<ArchiveColumnTasksResponse>(
+    `/api/columns/${columnId}/archive-tasks`,
+    { method: 'POST' },
+    { context: 'columns' }
+  );
+}
+
+export function duplicateTask(id: number): Promise<{ item: TaskDetail }> {
+  return request<{ item: TaskDetail }>(
+    `/api/tasks/${id}/duplicate`,
+    { method: 'POST' },
+    { context: 'tasks' }
+  );
+}
+
+export function transferTask(id: number, input: TransferTaskInput): Promise<TransferTaskResponse> {
+  return request<TransferTaskResponse>(
+    `/api/tasks/${id}/transfer`,
+    { method: 'POST', body: JSON.stringify(input) },
     { context: 'tasks' }
   );
 }

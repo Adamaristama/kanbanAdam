@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listWorkspaceTemplates } from '../lib/api';
 import type { Workspace, WorkspaceTemplate } from '../lib/types';
-import { ArchiveIcon, BoardIcon, EditIcon, FolderIcon, TagIcon, TemplateIcon, TrashIcon } from './Icons';
+import { ArchiveIcon, EditIcon, FolderIcon, TagIcon, TrashIcon } from './Icons';
 
 interface WorkspacePanelProps {
   variant: 'desktop' | 'sheet';
@@ -20,6 +20,7 @@ interface WorkspacePanelProps {
   onOpenColumns?: () => void;
   onOpenTemplates?: () => void;
   onOpenCustomFields?: () => void;
+  onOpenNotifications?: () => void;
   addTemplate?: WorkspaceTemplate | null;
   onAddTemplateConsumed?: () => void;
 }
@@ -58,6 +59,7 @@ export function WorkspacePanel({
   onOpenColumns,
   onOpenTemplates,
   onOpenCustomFields,
+  onOpenNotifications,
   addTemplate = null,
   onAddTemplateConsumed,
 }: WorkspacePanelProps) {
@@ -304,53 +306,60 @@ export function WorkspacePanel({
           + Tambah Workspace
         </button>
       )}
-      <div className="sheet-shortcuts">
+      <div className="sheet-divider" aria-hidden="true" />
+      <p className="filter-sheet-section-label">Atur Papan</p>
+      <div className="ws-settings-grid">
         <button
           type="button"
-          className="sheet-shortcut-btn"
+          className="sheet-add-btn"
           onClick={onOpenColumns}
           disabled={!onOpenColumns || activeId === null}
         >
-          <BoardIcon size={16} />
           <span>Kelola Kolom</span>
         </button>
         <button
           type="button"
-          className="sheet-shortcut-btn"
+          className="sheet-add-btn"
           onClick={onOpenTemplates}
           disabled={!onOpenTemplates || activeId === null}
         >
-          <TemplateIcon size={16} />
           <span>Template</span>
         </button>
         <button
           type="button"
-          className="sheet-shortcut-btn"
+          className="sheet-add-btn"
           onClick={onOpenCustomFields}
           disabled={!onOpenCustomFields || activeId === null}
         >
-          <TemplateIcon size={16} />
           <span>Custom Field</span>
         </button>
         <button
           type="button"
-          className="sheet-shortcut-btn"
-          onClick={onOpenArchive}
-          disabled={!onOpenArchive}
+          className="sheet-add-btn"
+          onClick={onOpenNotifications}
+          disabled={!onOpenNotifications || activeId === null}
         >
-          <ArchiveIcon size={16} />
-          <span>Lihat Arsip ({archivedCount})</span>
-        </button>
-        <button
-          type="button"
-          className="sheet-shortcut-btn"
-          onClick={onOpenLabels}
-          disabled={!onOpenLabels}
-        >
-          <TagIcon size={16} />
-          <span>Kelola Label</span>
+          <span>Notifikasi</span>
         </button>
       </div>
+      <button
+        type="button"
+        className="sheet-add-btn"
+        onClick={onOpenArchive}
+        disabled={!onOpenArchive}
+      >
+        <ArchiveIcon size={16} />
+        <span>Lihat Arsip ({archivedCount})</span>
+      </button>
+      <button
+        type="button"
+        className="sheet-add-btn"
+        onClick={onOpenLabels}
+        disabled={!onOpenLabels}
+      >
+        <TagIcon size={16} />
+        <span>Kelola Label</span>
+      </button>
     </div>
   );
 }

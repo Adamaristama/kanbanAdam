@@ -11,9 +11,15 @@ import {
   deleteActivity,
   deleteAttachment,
   deleteChecklistItem,
+  duplicateTask,
   getTask,
+  listColumns,
+  listCustomFields,
+  listLabels,
+  listWorkspaces,
   patchTaskCustomFields,
   restoreTask,
+  transferTask,
   updateChecklistItem,
   updateTask,
 } from '../lib/api';
@@ -29,6 +35,7 @@ import {
   type Label,
   type Task,
   type TaskPriority,
+  type Workspace,
 } from '../lib/types';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { ArchiveIcon, CloseIcon, LinkIcon, RestoreIcon, TrashIcon } from './Icons';
@@ -36,6 +43,7 @@ import { ArchiveIcon, CloseIcon, LinkIcon, RestoreIcon, TrashIcon } from './Icon
 interface TaskDetailPanelProps {
   taskId: number | null;
   workspaceName: string;
+  workspaceId?: number | null;
   columns: Column[];
   labels: Label[];
   customFields?: CustomField[];
@@ -45,6 +53,9 @@ interface TaskDetailPanelProps {
   onRequestDelete: (task: Task) => void;
   onOpenLabels: () => void;
   onOpenCustomFields?: () => void;
+  onRequestWorkspaceContext?: (workspaceId: number) => void;
+  workspaces?: Workspace[];
+  onOpenTask?: (taskId: number) => void;
 }
 
 function attachmentLabel(attachment: Attachment): string {
@@ -74,15 +85,19 @@ export function validateAttachmentUrl(raw: string): string | null {
 export function TaskDetailPanel({
   taskId,
   workspaceName,
-  columns,
-  labels,
-  customFields = [],
+  workspaceId,
+  columns: columnsProp,
+  labels: labelsProp,
+  customFields: customFieldsProp = [],
   offline,
   onClose,
   onNotFound,
   onRequestDelete,
   onOpenLabels,
   onOpenCustomFields,
+  onRequestWorkspaceContext,
+  workspaces: workspacesProp,
+  onOpenTask,
 }: TaskDetailPanelProps) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
@@ -109,9 +124,66 @@ export function TaskDetailPanel({
   const [pending, setPending] = useState<string | null>(null);
   const [cfDrafts, setCfDrafts] = useState<Record<number, string>>({});
   const [cfErrors, setCfErrors] = useState<Record<number, string>>({});
+  // cfDirty/cfEditing state dihapus: dirtyRef/editingRef sinkron adalah satu-satunya sumber.
+  const dirtyRef = useRef<Record<number, boolean>>({});
+  const editingRef = useRef<Record<number, boolean>>({});
+  const cfDraftsRef = useRef<Record<number, string>>({});
+  useEffect(() => {
+    cfDraftsRef.current = cfDrafts;
+  }, [cfDrafts]);
+  const syncedTaskIdRef = useRef<number | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferWsId, setTransferWsId] = useState<number | null>(null);
+  const [transferColId, setTransferColId] = useState<number | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [cardOpsError, setCardOpsError] = useState<string | null>(null);
   const notFoundRef = useRef<number | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
+  const workspacesQuery = useQuery({
+    queryKey: ['workspaces'],
+    queryFn: listWorkspaces,
+    enabled: workspacesProp === undefined && taskId !== null,
+  });
+  const allWorkspaces: Workspace[] = workspacesProp ?? workspacesQuery.data ?? [];
+  const sourceWorkspaceId = item?.workspace_id ?? null;
+  const isCrossWorkspace = sourceWorkspaceId !== null && workspaceId !== undefined && sourceWorkspaceId !== workspaceId;
+
+  const columnsQuery = useQuery({
+    queryKey: ['columns', sourceWorkspaceId],
+    queryFn: () => listColumns(sourceWorkspaceId ?? 0),
+    enabled: isCrossWorkspace && sourceWorkspaceId !== null,
+  });
+  const labelsQuery = useQuery({
+    queryKey: ['labels', sourceWorkspaceId],
+    queryFn: () => listLabels(sourceWorkspaceId ?? 0),
+    enabled: isCrossWorkspace && sourceWorkspaceId !== null,
+  });
+  const customFieldsQuery = useQuery({
+    queryKey: ['custom-fields', sourceWorkspaceId],
+    queryFn: () => listCustomFields(sourceWorkspaceId ?? 0),
+    enabled: isCrossWorkspace && sourceWorkspaceId !== null,
+  });
+
+  const columns = isCrossWorkspace ? (columnsQuery.data ?? []) : columnsProp;
+  const labels = isCrossWorkspace ? (labelsQuery.data ?? []) : labelsProp;
+  const customFields = isCrossWorkspace ? (customFieldsQuery.data ?? []) : customFieldsProp;
+  const detailWorkspaceName = sourceWorkspaceId === null
+    ? workspaceName
+    : allWorkspaces.find((ws) => ws.id === sourceWorkspaceId)?.name ?? workspaceName;
+
+  const otherWorkspaces = sourceWorkspaceId === null
+    ? allWorkspaces
+    : allWorkspaces.filter((ws) => ws.id !== sourceWorkspaceId);
+
+  const transferColumnsQuery = useQuery({
+    queryKey: ['columns', transferWsId],
+    queryFn: () => listColumns(transferWsId ?? 0),
+    enabled: transferOpen && transferWsId !== null,
+  });
+  const transferColumns = transferColumnsQuery.data ?? [];
+
+  // Effect field utama: hanya sinkron metadata kartu. Refetch customFields tidak masuk deps di sini.
   useEffect(() => {
     if (!item) return;
     setTitle(item.title);
@@ -122,14 +194,48 @@ export function TaskDetailPanel({
     setError(null);
     setEditingItemId(null);
     setAttachmentError(null);
-    const drafts: Record<number, string> = {};
-    for (const field of customFields) {
-      const saved = item.custom_field_values.find((value) => value.field_id === field.id);
-      drafts[field.id] = saved?.value ?? '';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, item?.title, item?.description, item?.start_date, item?.due_date]);
+
+  // Effect CF terpisah: sinkron draft hanya untuk field non-dirty/non-editing.
+  // Reset penuh hanya saat taskId benar-benar berubah.
+  useEffect(() => {
+    if (!item) return;
+    const taskChanged = syncedTaskIdRef.current !== item.id;
+    if (taskChanged) {
+      syncedTaskIdRef.current = item.id;
+      dirtyRef.current = {};
+      editingRef.current = {};
+      const drafts: Record<number, string> = {};
+      for (const field of customFields) {
+        const saved = item.custom_field_values.find((value) => value.field_id === field.id);
+        drafts[field.id] = saved?.value ?? '';
+      }
+      setCfDrafts(drafts);
+      setCfErrors({});
+      return;
     }
-    setCfDrafts(drafts);
-    setCfErrors({});
-  }, [item?.id, item?.title, item?.description, item?.start_date, item?.due_date, customFields]);
+    // MEDIUM 4D #1 / revisi HIGH: jangan pernah menimpa draft dirty/editing saat refetch.
+    // dirtyRef/editingRef sinkron dibaca di sini, bukan state closure yang stale.
+    setCfDrafts((prev) => {
+      const next: Record<number, string> = { ...prev };
+      for (const field of customFields) {
+        if (dirtyRef.current[field.id] || editingRef.current[field.id]) {
+          if (!(field.id in next)) {
+            const saved = item.custom_field_values.find((value) => value.field_id === field.id);
+            next[field.id] = saved?.value ?? '';
+          }
+          continue;
+        }
+        const saved = item.custom_field_values.find((value) => value.field_id === field.id);
+        next[field.id] = saved?.value ?? '';
+      }
+      return next;
+    });
+    // syncedTaskIdRef + dirtyRef/editingRef bukan state; deps sengaja piecewise:
+    // sync hanya untuk field non-dirty/non-editing, identitas item berubah memicu sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, item?.custom_field_values, customFields]);
 
   useEffect(() => {
     const err = detailQuery.error;
@@ -145,7 +251,67 @@ export function TaskDetailPanel({
       queryClient.invalidateQueries({ queryKey: ['tasks'] }),
       queryClient.invalidateQueries({ queryKey: ['columns'] }),
       queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      queryClient.invalidateQueries({ queryKey: ['today'] }),
     ]);
+  }
+
+  async function handleDuplicate() {
+    if (!item) return;
+    setCardOpsError(null);
+    setPending('duplicate');
+    try {
+      const result = await duplicateTask(item.id);
+      await invalidateAll();
+      if (onOpenTask) {
+        onOpenTask(result.item.id);
+      }
+    } catch (err) {
+      setCardOpsError(
+        err instanceof ApiError ? err.message : 'Gagal menduplikasi kartu. Coba lagi.'
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function openTransfer() {
+    setCardOpsError(null);
+    setTransferError(null);
+    const firstOther = otherWorkspaces[0] ?? null;
+    setTransferWsId(firstOther?.id ?? null);
+    setTransferColId(null);
+    setTransferOpen(true);
+  }
+
+  useEffect(() => {
+    if (!transferOpen) return;
+    if (transferWsId === null) return;
+    if (transferColId !== null && transferColumns.some((c) => c.id === transferColId)) return;
+    if (transferColumns.length > 0) {
+      setTransferColId(transferColumns[0].id);
+    }
+  }, [transferOpen, transferWsId, transferColumns, transferColId]);
+
+  async function handleTransferConfirm() {
+    if (!item || transferWsId === null || transferColId === null) return;
+    setTransferError(null);
+    setPending('transfer');
+    try {
+      const result = await transferTask(item.id, {
+        target_workspace_id: transferWsId,
+        target_column_id: transferColId,
+      });
+      await invalidateAll();
+      void result;
+      setTransferOpen(false);
+      onClose();
+    } catch (err) {
+      setTransferError(
+        err instanceof ApiError ? err.message : 'Gagal memindahkan kartu. Coba lagi.'
+      );
+    } finally {
+      setPending(null);
+    }
   }
 
   async function run(key: string, action: () => Promise<unknown>): Promise<boolean> {
@@ -343,11 +509,16 @@ export function TaskDetailPanel({
     const ok = await run(key, () => patchTaskCustomFields(item.id, [{ field_id: field.id, value }]));
     if (!ok) {
       setCfDrafts((prev) => ({ ...prev, [field.id]: savedCfValue(field) }));
+    } else {
+      dirtyRef.current[field.id] = false;
     }
   }
 
   function handleCfChange(field: CustomField, value: string) {
     setCfDrafts((prev) => ({ ...prev, [field.id]: value }));
+    editingRef.current[field.id] = true;
+    const dirty = value !== savedCfValue(field);
+    dirtyRef.current[field.id] = dirty;
     if (field.field_type === 'angka') {
       const trimmed = value.trim();
       if (trimmed !== '' && !isValidAngka(trimmed)) {
@@ -358,11 +529,25 @@ export function TaskDetailPanel({
     }
   }
 
+  function handleCfFocus(field: CustomField) {
+    editingRef.current[field.id] = true;
+  }
+
   function handleCfBlur(field: CustomField) {
+    editingRef.current[field.id] = false;
     if (cfErrors[field.id]) return;
     if (cfDrafts[field.id] === undefined) return;
-    if (cfDrafts[field.id] === savedCfValue(field)) return;
-    void saveCustomField(field);
+    const draftAtBlur = cfDrafts[field.id];
+    if (draftAtBlur === savedCfValue(field)) {
+      dirtyRef.current[field.id] = false;
+      return;
+    }
+    void saveCustomField(field).then(() => {
+      // Hanya bersihkan dirty bila user tidak mengetik lagi saat save in-flight.
+      if (cfDraftsRef.current[field.id] === draftAtBlur) {
+        dirtyRef.current[field.id] = false;
+      }
+    });
   }
 
   const activeLabelIds = new Set(item?.labels.map((label) => label.id) ?? []);
@@ -383,7 +568,7 @@ export function TaskDetailPanel({
     <header className="detail-head">
       <div className="detail-head-main">
         <Dialog.Title className="detail-breadcrumb detail-crumb">
-          {workspaceName}
+          {detailWorkspaceName}
           {item ? ` · ${item.column_name}${item.archived_at ? ' · Diarsipkan' : ''}` : ''}
         </Dialog.Title>
         <Dialog.Description className="sr-only">
@@ -429,12 +614,192 @@ export function TaskDetailPanel({
     </header>
   );
 
+  const isArchivedCard = item?.archived_at !== null && item?.archived_at !== undefined;
+  const cardOpsDisabled = offline || pending !== null || isArchivedCard;
+  const transferDisabled = cardOpsDisabled || allWorkspaces.length <= 1;
+
+  const cardOps = item ? (
+    <div className="detail-card-ops-wrap">
+      <div className="detail-card-ops">
+        <button
+          type="button"
+          className="btn-detail-duplicate"
+          aria-label="Duplikat kartu"
+          aria-busy={pending === 'duplicate' || undefined}
+          disabled={cardOpsDisabled}
+          title={
+            isArchivedCard
+              ? 'Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.'
+              : offline
+                ? 'Dinonaktifkan saat offline.'
+                : undefined
+          }
+          onClick={() => void handleDuplicate()}
+        >
+          <span>{pending === 'duplicate' ? 'Menduplikasi...' : 'Duplikat'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn-detail-transfer"
+          aria-label="Pindah Workspace"
+          aria-expanded={transferOpen}
+          aria-busy={pending === 'transfer' || undefined}
+          disabled={transferDisabled}
+          title={
+            allWorkspaces.length <= 1
+              ? 'Tambahkan workspace lain untuk memindahkan kartu.'
+              : isArchivedCard
+                ? 'Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.'
+                : offline
+                  ? 'Dinonaktifkan saat offline.'
+                  : undefined
+          }
+          onClick={openTransfer}
+        >
+          <span>{pending === 'transfer' ? 'Memindahkan...' : 'Pindah Workspace'}</span>
+        </button>
+      </div>
+      {allWorkspaces.length <= 1 && (
+        <p className="lock-reason">
+          <span>Tambahkan workspace lain untuk memindahkan kartu.</span>
+        </p>
+      )}
+      {isArchivedCard && (
+        <p className="lock-reason">
+          <span>Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.</span>
+        </p>
+      )}
+      {cardOpsError && (
+        <p className="inline-error" role="alert">
+          {cardOpsError}
+        </p>
+      )}
+    </div>
+  ) : null;
+
+  const transferDialogNode = item && transferOpen ? (
+    <div className="transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+      <div className="settings-head-row">
+        <h3 id="transfer-title" className="modal-title">
+          Pindah ke Workspace Lain
+        </h3>
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Tutup pindah workspace"
+          disabled={pending !== null}
+          onClick={() => {
+            setTransferOpen(false);
+            setTransferError(null);
+          }}
+        >
+          <CloseIcon size={17} />
+        </button>
+      </div>
+      <div className="transfer-source-box">
+        <span className="transfer-source-title">{item.title}</span>
+        <span className="transfer-source-meta">
+          Asal: {detailWorkspaceName} / {item.column_name}
+        </span>
+      </div>
+      <div className="field">
+        <label htmlFor="transfer-ws">Workspace tujuan</label>
+        <select
+          id="transfer-ws"
+          className="select"
+          aria-label="Workspace tujuan"
+          value={transferWsId === null ? '' : String(transferWsId)}
+          disabled={offline || pending !== null}
+          onChange={(event) => {
+            setTransferWsId(event.target.value === '' ? null : Number(event.target.value));
+            setTransferColId(null);
+          }}
+        >
+          {otherWorkspaces.map((ws) => (
+            <option key={ws.id} value={ws.id}>
+              {ws.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="transfer-col">Kolom tujuan</label>
+        <select
+          id="transfer-col"
+          className="select"
+          aria-label="Kolom tujuan"
+          value={transferColId === null ? '' : String(transferColId)}
+          disabled={offline || pending !== null || transferColumnsQuery.isPending}
+          onChange={(event) =>
+            setTransferColId(event.target.value === '' ? null : Number(event.target.value))
+          }
+        >
+          {transferColumnsQuery.isPending ? (
+            <option value="">Memuat kolom...</option>
+          ) : (
+            transferColumns.map((col) => (
+              <option key={col.id} value={col.id}>
+                {col.name}
+              </option>
+            ))
+          )}
+        </select>
+      </div>
+      <div className="transfer-warning-box" role="note">
+        <AlertTriangle size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span>
+          <span className="transfer-warning-title">
+            Perhatian: Label dan custom field akan dilepas
+          </span>
+          Label dan nilai custom field dari workspace asal akan dihapus saat kartu dipindahkan.
+          Judul, deskripsi, prioritas, tanggal, checklist, lampiran link, dan catatan aktivitas
+          tetap dipertahankan.
+        </span>
+      </div>
+      {transferError && (
+        <p className="inline-error" role="alert">
+          {transferError}
+        </p>
+      )}
+      <div className="transfer-actions">
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            setTransferOpen(false);
+            setTransferError(null);
+          }}
+          disabled={pending !== null}
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          className="btn-primary btn-inline"
+          aria-busy={pending === 'transfer' || undefined}
+          disabled={
+            offline || pending !== null || transferWsId === null || transferColId === null
+          }
+          onClick={() => void handleTransferConfirm()}
+        >
+          {pending === 'transfer' ? 'Memindahkan...' : 'Pindah Kartu'}
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const dangerZone = item ? (
     <div
       className={`detail-danger-zone ${isMobile ? 'detail-danger-mobile' : 'detail-danger-desktop'}`}
       aria-label="Aksi tugas"
     >
-      <p className="detail-section-title">Aksi</p>
+      {!isMobile && (
+        <>
+          <p className="detail-section-title">Aksi Kartu</p>
+          {cardOps}
+        </>
+      )}
+      <p className="detail-section-title">Status &amp; Hapus</p>
       <div className="detail-actions-row">
         {item.archived_at ? (
           <button
@@ -531,7 +896,7 @@ export function TaskDetailPanel({
         <section className="detail-section" aria-label="Custom Field">
           <div className="detail-section-head">
             <h3 className="detail-section-title">Custom Field</h3>
-            <span className="char-counter">{workspaceName}</span>
+            <span className="char-counter">{detailWorkspaceName}</span>
           </div>
           {customFields.length === 0 ? (
             <div className="detail-cf-empty">
@@ -539,7 +904,12 @@ export function TaskDetailPanel({
               <button
                 type="button"
                 className="btn-secondary btn-sm"
-                onClick={onOpenCustomFields}
+                onClick={() => {
+                  if (isCrossWorkspace && sourceWorkspaceId !== null) {
+                    onRequestWorkspaceContext?.(sourceWorkspaceId);
+                  }
+                  onOpenCustomFields?.();
+                }}
                 disabled={!onOpenCustomFields}
               >
                 Atur Custom Field
@@ -568,6 +938,7 @@ export function TaskDetailPanel({
                         value={current}
                         disabled={disabled}
                         onChange={(event) => handleCfChange(field, event.target.value)}
+                        onFocus={() => handleCfFocus(field)}
                         onBlur={() => handleCfBlur(field)}
                       />
                     )}
@@ -584,6 +955,7 @@ export function TaskDetailPanel({
                           value={current}
                           disabled={disabled}
                           onChange={(event) => handleCfChange(field, event.target.value)}
+                          onFocus={() => handleCfFocus(field)}
                           onBlur={() => handleCfBlur(field)}
                         />
                       </div>
@@ -1043,7 +1415,12 @@ export function TaskDetailPanel({
           <button
             type="button"
             className="btn-secondary btn-sm"
-            onClick={onOpenLabels}
+            onClick={() => {
+              if (isCrossWorkspace && sourceWorkspaceId !== null) {
+                onRequestWorkspaceContext?.(sourceWorkspaceId);
+              }
+              onOpenLabels();
+            }}
             disabled={offline}
           >
             Kelola Label
@@ -1081,7 +1458,16 @@ export function TaskDetailPanel({
             </div>
           )}
           {header}
-          {body}
+          {isMobile && item && (
+            <div className="detail-card-ops-mobile">
+              <p className="detail-section-title">Aksi Kartu</p>
+              {cardOps}
+            </div>
+          )}
+          <div className={transferOpen ? 'detail-overlay has-transfer' : 'detail-overlay'}>
+            {body}
+            {transferDialogNode}
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
