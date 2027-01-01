@@ -12,10 +12,10 @@ import (
 )
 
 const claimScheduledDigestRun = `-- name: ClaimScheduledDigestRun :one
-INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, error_message)
-VALUES ($1, 'scheduled', 'skipped', 0, 0, '')
+INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, sent_count, failed_count, error_message)
+VALUES ($1, 'scheduled', 'skipped', 0, 0, 0, 0, '')
 ON CONFLICT (digest_date) WHERE kind = 'scheduled' AND digest_date IS NOT NULL DO NOTHING
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 `
 
 func (q *Queries) ClaimScheduledDigestRun(ctx context.Context, digestDate pgtype.Date) (TelegramDigestRun, error) {
@@ -30,14 +30,16 @@ func (q *Queries) ClaimScheduledDigestRun(ctx context.Context, digestDate pgtype
 		&i.TodayCount,
 		&i.ErrorMessage,
 		&i.SentAt,
+		&i.SentCount,
+		&i.FailedCount,
 	)
 	return i, err
 }
 
 const createDigestRun = `-- name: CreateDigestRun :one
-INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, error_message)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, sent_count, failed_count, error_message)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 `
 
 type CreateDigestRunParams struct {
@@ -46,6 +48,8 @@ type CreateDigestRunParams struct {
 	Status       string
 	OverdueCount int32
 	TodayCount   int32
+	SentCount    int32
+	FailedCount  int32
 	ErrorMessage string
 }
 
@@ -56,6 +60,8 @@ func (q *Queries) CreateDigestRun(ctx context.Context, arg CreateDigestRunParams
 		arg.Status,
 		arg.OverdueCount,
 		arg.TodayCount,
+		arg.SentCount,
+		arg.FailedCount,
 		arg.ErrorMessage,
 	)
 	var i TelegramDigestRun
@@ -68,12 +74,14 @@ func (q *Queries) CreateDigestRun(ctx context.Context, arg CreateDigestRunParams
 		&i.TodayCount,
 		&i.ErrorMessage,
 		&i.SentAt,
+		&i.SentCount,
+		&i.FailedCount,
 	)
 	return i, err
 }
 
 const getDigestRunByScheduledDate = `-- name: GetDigestRunByScheduledDate :one
-SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 FROM telegram_digest_runs
 WHERE kind = 'scheduled' AND digest_date = $1
 ORDER BY id ASC
@@ -92,12 +100,14 @@ func (q *Queries) GetDigestRunByScheduledDate(ctx context.Context, digestDate pg
 		&i.TodayCount,
 		&i.ErrorMessage,
 		&i.SentAt,
+		&i.SentCount,
+		&i.FailedCount,
 	)
 	return i, err
 }
 
 const getLatestDigestRun = `-- name: GetLatestDigestRun :one
-SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 FROM telegram_digest_runs
 ORDER BY sent_at DESC, id DESC
 LIMIT 1
@@ -115,6 +125,8 @@ func (q *Queries) GetLatestDigestRun(ctx context.Context) (TelegramDigestRun, er
 		&i.TodayCount,
 		&i.ErrorMessage,
 		&i.SentAt,
+		&i.SentCount,
+		&i.FailedCount,
 	)
 	return i, err
 }
@@ -291,10 +303,12 @@ UPDATE telegram_digest_runs
 SET status = $2,
     overdue_count = $3,
     today_count = $4,
-    error_message = $5,
+    sent_count = $5,
+    failed_count = $6,
+    error_message = $7,
     sent_at = now()
 WHERE id = $1
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 `
 
 type UpdateDigestRunResultParams struct {
@@ -302,6 +316,8 @@ type UpdateDigestRunResultParams struct {
 	Status       string
 	OverdueCount int32
 	TodayCount   int32
+	SentCount    int32
+	FailedCount  int32
 	ErrorMessage string
 }
 
@@ -311,6 +327,8 @@ func (q *Queries) UpdateDigestRunResult(ctx context.Context, arg UpdateDigestRun
 		arg.Status,
 		arg.OverdueCount,
 		arg.TodayCount,
+		arg.SentCount,
+		arg.FailedCount,
 		arg.ErrorMessage,
 	)
 	var i TelegramDigestRun
@@ -323,6 +341,8 @@ func (q *Queries) UpdateDigestRunResult(ctx context.Context, arg UpdateDigestRun
 		&i.TodayCount,
 		&i.ErrorMessage,
 		&i.SentAt,
+		&i.SentCount,
+		&i.FailedCount,
 	)
 	return i, err
 }

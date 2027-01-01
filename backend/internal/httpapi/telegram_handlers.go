@@ -24,7 +24,7 @@ func (s *Server) telegramClient() *tg.Client {
 	if base == "" {
 		base = "https://api.telegram.org"
 	}
-	return tg.NewClient(s.cfg.TelegramBotToken, s.cfg.TelegramChatID, base)
+	return tg.NewClient(s.cfg.TelegramBotToken, s.cfg.TelegramChatIDs, base)
 }
 
 type digestRunResponse struct {
@@ -32,6 +32,8 @@ type digestRunResponse struct {
 	Status       string  `json:"status"`
 	OverdueCount int32   `json:"overdue_count"`
 	TodayCount   int32   `json:"today_count"`
+	SentCount    int32   `json:"sent_count"`
+	FailedCount  int32   `json:"failed_count"`
 	ErrorMessage string  `json:"error_message"`
 	SentAt       *string `json:"sent_at"`
 }
@@ -39,6 +41,7 @@ type digestRunResponse struct {
 func runToResponse(r db.TelegramDigestRun) digestRunResponse {
 	return digestRunResponse{
 		Kind: r.Kind, Status: r.Status, OverdueCount: r.OverdueCount, TodayCount: r.TodayCount,
+		SentCount: r.SentCount, FailedCount: r.FailedCount,
 		ErrorMessage: r.ErrorMessage, SentAt: formatTimestamp(r.SentAt),
 	}
 }
@@ -57,6 +60,7 @@ func (s *Server) handleTelegramStatus(w http.ResponseWriter, r *http.Request) {
 		"configured":    s.cfg.TelegramConfigured(),
 		"enabled":       s.cfg.TelegramDigestEnabled,
 		"active":        s.cfg.TelegramDigestActive(),
+		"target_count":  len(s.cfg.TelegramChatIDs),
 		"schedule_time": s.cfg.TelegramDigestTime,
 		"timezone":      s.cfg.AppTimezone,
 		"last_run":      s.latestRun(r.Context()),
@@ -80,21 +84,20 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 	local := now.In(locOf(s.cfg))
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, locOf(s.cfg))
 	text := tg.FormatDigest(overdue, dueToday, today)
-	sendErr := s.telegramClient().Send(r.Context(), text)
+	sendCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	sum := s.telegramClient().SendAll(sendCtx, text)
 	oc := int32(counts.Overdue)
 	tc := int32(counts.DueToday)
-	status := "sent"
-	errMsg := ""
-	if sendErr != nil {
-		status = "failed"
-		errMsg = tg.TruncateError(s.cfg.Redact(sendErr.Error()), 300)
-	}
+	errMsg := tg.TruncateError(s.cfg.Redact(sum.SafeError), 300)
 	run, err := s.queries.CreateDigestRun(r.Context(), db.CreateDigestRunParams{
 		DigestDate:   pgtype.Date{Time: today, Valid: true},
 		Kind:         "manual",
-		Status:       status,
+		Status:       sum.Status,
 		OverdueCount: oc,
 		TodayCount:   tc,
+		SentCount:    int32(sum.Sent),
+		FailedCount:  int32(sum.Failed),
 		ErrorMessage: errMsg,
 	})
 	if err != nil {
@@ -103,21 +106,30 @@ func (s *Server) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last := runToResponse(run)
-	if sendErr != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":         errMsg,
-			"sent":          false,
+	totalTargets := len(s.cfg.TelegramChatIDs)
+	if sum.Sent > 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"sent":          true,
+			"status":        sum.Status,
 			"overdue_count": oc,
 			"today_count":   tc,
+			"sent_count":    sum.Sent,
+			"failed_count":  sum.Failed,
+			"total_targets": totalTargets,
 			"sent_at":       formatTimestamp(run.SentAt),
 			"last_run":      last,
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"sent":          true,
+	writeJSON(w, http.StatusBadGateway, map[string]any{
+		"error":         errMsg,
+		"sent":          false,
+		"status":        "failed",
 		"overdue_count": oc,
 		"today_count":   tc,
+		"sent_count":    0,
+		"failed_count":  sum.Failed,
+		"total_targets": totalTargets,
 		"sent_at":       formatTimestamp(run.SentAt),
 		"last_run":      last,
 	})

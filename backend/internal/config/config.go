@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -43,6 +45,7 @@ type Config struct {
 	TelegramDigestTime    string
 	TelegramBotToken      string
 	TelegramChatID        string
+	TelegramChatIDs       []string
 }
 
 // Load reads environment variables, optionally filling unset values from a
@@ -118,6 +121,12 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("TELEGRAM_DIGEST_TIME harus format HH:MM 00:00-23:59")
 	}
 
+	chatIDs, err := parseTelegramChatIDs(cfg.TelegramChatID)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TelegramChatIDs = chatIDs
+
 	ttlRaw := strings.TrimSpace(getenv("SESSION_TTL_HOURS"))
 	if ttlRaw == "" {
 		cfg.SessionTTLHours = DefaultSessionTTLHours
@@ -156,7 +165,32 @@ func (c Config) SessionTTL() time.Duration {
 }
 
 func (c Config) TelegramConfigured() bool {
-	return c.TelegramBotToken != "" && c.TelegramChatID != ""
+	return c.TelegramBotToken != "" && len(c.TelegramChatIDs) > 0
+}
+
+// parseTelegramChatIDs splits a comma-separated raw value, trims each element,
+// skips empties, and dedupes keeping first occurrence. Errors never echo values.
+func parseTelegramChatIDs(raw string) ([]string, error) {
+	var out []string
+	seen := make(map[string]bool)
+	for _, part := range strings.Split(raw, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" {
+			continue
+		}
+		if strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return nil, errors.New("TELEGRAM_CHAT_ID tidak valid")
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) > 20 {
+		return nil, errors.New("TELEGRAM_CHAT_ID melebihi maksimal 20 chat ID")
+	}
+	return out, nil
 }
 
 func (c Config) TelegramDigestActive() bool {
@@ -199,6 +233,12 @@ func (c Config) Redact(msg string) string {
 	if c.TelegramChatID != "" {
 		secrets = append(secrets, url.QueryEscape(c.TelegramChatID), url.PathEscape(c.TelegramChatID))
 	}
+	for _, id := range c.TelegramChatIDs {
+		if id != "" {
+			secrets = append(secrets, id, url.QueryEscape(id), url.PathEscape(id))
+		}
+	}
+	sort.SliceStable(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
 	for _, secret := range secrets {
 		if secret != "" {
 			msg = strings.ReplaceAll(msg, secret, RedactedValue)

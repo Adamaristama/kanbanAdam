@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -104,7 +103,7 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil {
 		// Never leave the claimed slot stuck as a silent 'skipped'.
 		_, uerr := s.Q.UpdateDigestRunResult(ctx, db.UpdateDigestRunResultParams{
-			ID: claimed.ID, Status: "failed", OverdueCount: 0, TodayCount: 0,
+			ID: claimed.ID, Status: "failed", OverdueCount: 0, TodayCount: 0, SentCount: 0, FailedCount: 0,
 			ErrorMessage: s.redactMsg(err.Error()),
 		})
 		if uerr != nil {
@@ -116,26 +115,24 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (bool, error) {
 	tc := int32(counts.DueToday)
 	if len(overdue)+len(dueToday) == 0 {
 		_, err := s.Q.UpdateDigestRunResult(ctx, db.UpdateDigestRunResultParams{
-			ID: claimed.ID, Status: "skipped", OverdueCount: oc, TodayCount: tc, ErrorMessage: "",
+			ID: claimed.ID, Status: "skipped", OverdueCount: oc, TodayCount: tc, SentCount: 0, FailedCount: 0, ErrorMessage: "",
 		})
 		return err == nil, err
 	}
 
 	text := FormatDigest(overdue, dueToday, today)
-	sendErr := s.Client.Send(ctx, text)
-	status := "sent"
-	errMsg := ""
-	if sendErr != nil {
-		status = "failed"
-		errMsg = s.redactMsg(sendErr.Error())
-	}
+	sum := s.Client.SendAll(ctx, text)
+	errMsg := s.redactMsg(sum.SafeError)
 	if _, err := s.Q.UpdateDigestRunResult(ctx, db.UpdateDigestRunResultParams{
-		ID: claimed.ID, Status: status, OverdueCount: oc, TodayCount: tc, ErrorMessage: errMsg,
+		ID: claimed.ID, Status: sum.Status, OverdueCount: oc, TodayCount: tc,
+		SentCount: int32(sum.Sent), FailedCount: int32(sum.Failed), ErrorMessage: errMsg,
 	}); err != nil {
 		return false, err
 	}
-	if sendErr != nil {
-		return true, fmt.Errorf("kirim digest gagal: %s", errMsg)
+	if sum.Status != "sent" {
+		slog.Warn("telegram digest tidak terkirim penuh",
+			"status", sum.Status, "sent_count", sum.Sent, "failed_count", sum.Failed,
+			"overdue_count", oc, "today_count", tc, "error_message", s.Cfg.Redact(errMsg))
 	}
 	return true, nil
 }

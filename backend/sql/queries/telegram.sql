@@ -59,35 +59,37 @@ WHERE t.archived_at IS NULL
   );
 
 -- name: CreateDigestRun :one
-INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, error_message)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at;
+INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, sent_count, failed_count, error_message)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count;
 
 -- name: GetLatestDigestRun :one
-SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 FROM telegram_digest_runs
 ORDER BY sent_at DESC, id DESC
 LIMIT 1;
 
 -- name: GetDigestRunByScheduledDate :one
-SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at
+SELECT id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count
 FROM telegram_digest_runs
 WHERE kind = 'scheduled' AND digest_date = $1
 ORDER BY id ASC
 LIMIT 1;
 
 -- name: ClaimScheduledDigestRun :one
-INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, error_message)
-VALUES ($1, 'scheduled', 'skipped', 0, 0, '')
+INSERT INTO telegram_digest_runs (digest_date, kind, status, overdue_count, today_count, sent_count, failed_count, error_message)
+VALUES ($1, 'scheduled', 'skipped', 0, 0, 0, 0, '')
 ON CONFLICT (digest_date) WHERE kind = 'scheduled' AND digest_date IS NOT NULL DO NOTHING
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at;
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count;
 
 -- name: UpdateDigestRunResult :one
 UPDATE telegram_digest_runs
 SET status = $2,
     overdue_count = $3,
     today_count = $4,
-    error_message = $5,
+    sent_count = $5,
+    failed_count = $6,
+    error_message = $7,
     sent_at = now()
 WHERE id = $1
-RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at;
+RETURNING id, digest_date, kind, status, overdue_count, today_count, error_message, sent_at, sent_count, failed_count;

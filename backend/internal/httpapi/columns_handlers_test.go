@@ -97,8 +97,8 @@ func TestMigration004UpgradeV12(t *testing.T) {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 7 {
-		t.Errorf("schema_migrations=%d want=7", applied)
+	if applied != 8 { // 001..008 (008 = Task 6)
+		t.Errorf("schema_migrations=%d want=8", applied)
 	}
 	var statusCol int64
 	if err := testPool.QueryRow(ctx,

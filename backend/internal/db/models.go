@@ -97,6 +97,8 @@ type TelegramDigestRun struct {
 	TodayCount   int32
 	ErrorMessage string
 	SentAt       pgtype.Timestamptz
+	SentCount    int32
+	FailedCount  int32
 }
 
 type Workspace struct {

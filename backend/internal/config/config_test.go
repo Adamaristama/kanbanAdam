@@ -303,6 +303,131 @@ func TestTelegramConfigParseAndInactiveDefault(t *testing.T) {
 	}
 }
 
+func TestTelegramChatIDsParsing(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{"kosong", "", nil},
+		{"hanya koma", ",,,", nil},
+		{"single", "-100999", []string{"-100999"}},
+		{"multi", "-1001,-1002,-1003", []string{"-1001", "-1002", "-1003"}},
+		{"trim spasi", "  -1001 ,  -1002  ", []string{"-1001", "-1002"}},
+		{"trailing comma", "-1001,", []string{"-1001"}},
+		{"entri kosong tengah", "-1001,,-1002", []string{"-1001", "-1002"}},
+		{"dedup urutan pertama", "-1002,-1001,-1002,-1001", []string{"-1002", "-1001"}},
+		{"nama grup", "@grupuji,12345", []string{"@grupuji", "12345"}},
+	}
+	for _, tc := range cases {
+		env := baseEnv(t)
+		env["TELEGRAM_CHAT_ID"] = tc.raw
+		env["TELEGRAM_BOT_TOKEN"] = "123:abc"
+		cfg, err := LoadFrom(lookup(env))
+		if err != nil {
+			t.Fatalf("%s: LoadFrom(%q): %v", tc.name, tc.raw, err)
+		}
+		if len(cfg.TelegramChatIDs) != len(tc.want) {
+			t.Fatalf("%s: got %v want %v", tc.name, cfg.TelegramChatIDs, tc.want)
+		}
+		for i := range tc.want {
+			if cfg.TelegramChatIDs[i] != tc.want[i] {
+				t.Errorf("%s[%d]=%q want %q", tc.name, i, cfg.TelegramChatIDs[i], tc.want[i])
+			}
+		}
+		wantConfigured := len(tc.want) > 0
+		if cfg.TelegramConfigured() != wantConfigured {
+			t.Errorf("%s: configured=%v want %v", tc.name, cfg.TelegramConfigured(), wantConfigured)
+		}
+	}
+
+	// tepat 20 unik diterima; 21 unik ditolak tanpa nilai di pesan error
+	var ids20 []string
+	for i := 1; i <= 20; i++ {
+		ids20 = append(ids20, fmt.Sprintf("-%d", 1000+i))
+	}
+	env := baseEnv(t)
+	env["TELEGRAM_BOT_TOKEN"] = "123:abc"
+	env["TELEGRAM_CHAT_ID"] = strings.Join(ids20, ",")
+	if _, err := LoadFrom(lookup(env)); err != nil {
+		t.Fatalf("20 unik seharusnya diterima: %v", err)
+	}
+	env["TELEGRAM_CHAT_ID"] = strings.Join(ids20, ",") + ",-9999rahasia"
+	_, err := LoadFrom(lookup(env))
+	if err == nil {
+		t.Fatal("21 unik seharusnya ditolak")
+	}
+	if strings.Contains(err.Error(), "9999rahasia") || strings.Contains(err.Error(), "-1020") {
+		t.Errorf("error membocorkan nilai chat: %v", err)
+	}
+
+	for _, bad := range []string{"-1001 -1002", "-1001\t-1002", "-1001\x00x", "a b", "-1001,dua kata"} {
+		e := baseEnv(t)
+		e["TELEGRAM_BOT_TOKEN"] = "123:abc"
+		e["TELEGRAM_CHAT_ID"] = bad
+		_, err := LoadFrom(lookup(e))
+		if err == nil {
+			t.Errorf("TELEGRAM_CHAT_ID=%q seharusnya ditolak", bad)
+			continue
+		}
+		if strings.Contains(err.Error(), bad) {
+			t.Errorf("error membocorkan nilai %q: %v", bad, err)
+		}
+	}
+	// tanpa token, configured tetap false walau chat ada
+	e := baseEnv(t)
+	e["TELEGRAM_CHAT_ID"] = "-1001"
+	cfg, err := LoadFrom(lookup(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TelegramConfigured() {
+		t.Error("tanpa token configured harus false")
+	}
+}
+
+func TestTelegramRedactMultiChat(t *testing.T) {
+	env := baseEnv(t)
+	env["TELEGRAM_BOT_TOKEN"] = "123:Rahasia_+XYZ"
+	env["TELEGRAM_CHAT_ID"] = "-100555777, @grup+uji , -100555777"
+	cfg, err := LoadFrom(lookup(env))
+	if err != nil {
+		t.Fatalf("LoadFrom: %v", err)
+	}
+	if len(cfg.TelegramChatIDs) != 2 {
+		t.Fatalf("chatIDs=%v want 2 (dedup)", cfg.TelegramChatIDs)
+	}
+	var leaks []string
+	leaks = append(leaks, cfg.TelegramBotToken, url.QueryEscape(cfg.TelegramBotToken), url.PathEscape(cfg.TelegramBotToken), "bot"+cfg.TelegramBotToken)
+	leaks = append(leaks, cfg.TelegramChatID, url.QueryEscape(cfg.TelegramChatID), url.PathEscape(cfg.TelegramChatID))
+	for _, id := range cfg.TelegramChatIDs {
+		leaks = append(leaks, id, url.QueryEscape(id), url.PathEscape(id))
+	}
+	msg := "gagal bot" + cfg.TelegramBotToken + "/sendMessage chat=-100555777 grup=@grup+uji raw=" + cfg.TelegramChatID +
+		" esc=" + url.QueryEscape(cfg.TelegramBotToken) + " escid=" + url.QueryEscape("@grup+uji") + " pathid=" + url.PathEscape("@grup+uji")
+	out := cfg.Redact(msg)
+	for _, l := range leaks {
+		if l != "" && strings.Contains(out, l) {
+			t.Errorf("Redact membocorkan %q: %s", l, out)
+		}
+	}
+	if strings.Contains(out, "-100555777") || strings.Contains(out, "@grup") {
+		t.Errorf("Redact masih memuat chat ID: %s", out)
+	}
+	for _, form := range []string{cfg.String(), fmt.Sprintf("%#v", cfg), fmt.Sprintf("%s", cfg.LogValue())} {
+		for _, l := range leaks {
+			if l != "" && strings.Contains(form, l) {
+				t.Errorf("bentuk membocorkan %q: %s", l, form)
+			}
+		}
+		for _, id := range cfg.TelegramChatIDs {
+			if strings.Contains(form, id) {
+				t.Errorf("bentuk membocorkan chat ID %q: %s", id, form)
+			}
+		}
+	}
+}
+
 func TestTelegramRedaction(t *testing.T) {
 	env := baseEnv(t)
 	env["TELEGRAM_BOT_TOKEN"] = "123:Rahasia_+XYZ"

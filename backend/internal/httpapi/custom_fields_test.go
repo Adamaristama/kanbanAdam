@@ -93,7 +93,7 @@ func TestMigration006UpgradeFrom005(t *testing.T) {
 	if err := testPool.QueryRow(ctx, "SELECT count(*) FROM tasks").Scan(&tasks); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 7 || tasks != 1 {
+	if applied != 8 || tasks != 1 { // 001..008 (008 = Task 6)
 		t.Fatalf("hasil migrasi salah: applied=%d tasks=%d", applied, tasks)
 	}
 	for _, idx := range []string{"tasks_workspace_id_id_uidx", "workspace_custom_fields_ws_lower_name_uidx", "workspace_custom_fields_ws_pos_id_idx", "task_custom_field_values_field_idx"} {

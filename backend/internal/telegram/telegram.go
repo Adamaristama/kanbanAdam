@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -16,23 +18,34 @@ import (
 // BaseURL is injectable so unit tests can use a local httptest server (100% offline).
 type Client struct {
 	Token      string
-	ChatID     string
+	ChatIDs    []string
 	BaseURL    string // e.g. https://api.telegram.org or httptest server URL
 	HTTPClient *http.Client
 }
 
-func NewClient(token, chatID, baseURL string) *Client {
+func NewClient(token string, chatIDs []string, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = "https://api.telegram.org"
 	}
+	cp := make([]string, len(chatIDs))
+	copy(cp, chatIDs)
 	return &Client{
 		Token:   token,
-		ChatID:  chatID,
+		ChatIDs: cp,
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout: 8 * time.Second,
 		},
 	}
+}
+
+// SendSummary is the secret-free aggregate result of SendAll.
+type SendSummary struct {
+	Total     int
+	Sent      int
+	Failed    int
+	Status    string // "sent" | "partial" | "failed"
+	SafeError string
 }
 
 type sendMessageRequest struct {
@@ -45,18 +58,70 @@ type sendMessageResponse struct {
 	Description string `json:"description"`
 }
 
-// Send sends one text message. The returned error may contain the bot token
-// (via the request URL); callers must pass it through Config.Redact before
-// logging or persisting.
+// Send sends one text message to a single chat ID. The returned error may
+// contain the bot token (via the request URL) or the chat ID; callers must
+// pass it through Config.Redact before logging or persisting.
 func (c *Client) Send(ctx context.Context, text string) error {
-	if c.Token == "" || c.ChatID == "" {
+	return c.sendOne(ctx, c.firstChatID(), text)
+}
+
+func (c *Client) firstChatID() string {
+	for _, id := range c.ChatIDs {
+		if id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+// SendAll sends text to every configured chat ID with at most 4 concurrent
+// requests. One chat's failure never cancels the others. SafeError contains
+// no token or chat ID; callers still run it through Config.Redact + truncate.
+func (c *Client) SendAll(ctx context.Context, text string) SendSummary {
+	total := len(c.ChatIDs)
+	var sent atomic.Int32
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, chatID := range c.ChatIDs {
+		wg.Add(1)
+		go func(chatID string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return // Failed = Total - Sent dihitung di bawah
+			}
+			defer func() { <-sem }()
+			if err := c.sendOne(ctx, chatID, text); err == nil {
+				sent.Add(1)
+			}
+		}(chatID)
+	}
+	wg.Wait()
+	s := int(sent.Load())
+	sum := SendSummary{Total: total, Sent: s, Failed: total - s}
+	switch {
+	case total > 0 && s == total:
+		sum.Status = "sent"
+	case s > 0:
+		sum.Status = "partial"
+		sum.SafeError = fmt.Sprintf("Sebagian pengiriman gagal: %d berhasil, %d gagal.", s, sum.Failed)
+	default:
+		sum.Status = "failed"
+		sum.SafeError = fmt.Sprintf("Semua pengiriman gagal: %d berhasil, %d gagal.", s, sum.Failed)
+	}
+	return sum
+}
+
+func (c *Client) sendOne(ctx context.Context, chatID, text string) error {
+	if c.Token == "" || chatID == "" {
 		return fmt.Errorf("telegram belum dikonfigurasi")
 	}
 	hc := c.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = &http.Client{Timeout: 8 * time.Second}
 	}
-	body, err := json.Marshal(sendMessageRequest{ChatID: c.ChatID, Text: text})
+	body, err := json.Marshal(sendMessageRequest{ChatID: chatID, Text: text})
 	if err != nil {
 		return err
 	}
