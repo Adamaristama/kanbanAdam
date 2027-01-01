@@ -80,6 +80,19 @@
       --color-cal-today-bg: color-mix(in srgb, var(--color-brand-soft) 48%, var(--color-surface));
       --color-cal-selected-bg: var(--color-brand-soft);
       --color-cal-weekend-bg: color-mix(in srgb, var(--color-surface-alt) 52%, var(--color-surface));
+      --color-today-overdue-accent: var(--color-danger-fg);
+      --color-today-overdue-tint: color-mix(in srgb, var(--color-danger-bg) 56%, var(--color-surface));
+      --color-today-due-accent: var(--color-warning-fg);
+      --color-today-due-tint: color-mix(in srgb, var(--color-warning-bg) 62%, var(--color-surface));
+      --color-ws-pill-fg: var(--color-label-slate-fg);
+      --color-ws-pill-bg: var(--color-label-slate-bg);
+      --color-ws-pill-border: var(--color-label-slate-border);
+      --color-warning-callout-fg: var(--color-warning-fg-strong);
+      --color-warning-callout-bg: var(--color-warning-bg);
+      --color-warning-callout-border: var(--color-warning-border);
+      --color-preview-paper-bg: color-mix(in srgb, var(--color-brand-soft) 32%, var(--color-surface));
+      --color-code-bg: var(--color-surface-alt);
+      --color-code-border: var(--color-border-strong);
       --motion-fast: 120ms;
       --motion-base: 160ms;
       --motion-slow: 220ms;
@@ -105,7 +118,7 @@
       color: var(--color-text);
       font-family: var(--font-sans);
       font-size: 14px;
-      line-height: 1.45;
+      line-height: 1.38;
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
     }
@@ -2091,7 +2104,7 @@
       gap: 7px;
       margin: 2px 0 0;
       font-size: 11.5px;
-      line-height: 1.45;
+      line-height: 1.38;
       color: var(--color-subtle);
     }
 
@@ -2100,6 +2113,10 @@
     }
 
     /* Preview navigation strip (Surface Recipe 2.9) */
+    .preview-nav[hidden] {
+      display: none !important;
+    }
+
     .preview-nav {
       position: fixed;
       bottom: 16px;
@@ -3297,6 +3314,15 @@
       display: none;
     }
 
+    .detail-card-ops-mobile {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 18px 0;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-divider);
+    }
+
     .detail-actions-row {
       display: flex;
       flex-wrap: wrap;
@@ -3309,6 +3335,145 @@
       min-height: 38px;
       justify-content: center;
       flex: 1 1 140px;
+    }
+
+    .detail-card-ops {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+    }
+
+    .detail-danger-desktop .detail-card-ops {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .btn-detail-duplicate,
+    .btn-detail-transfer {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+    }
+
+    .btn-detail-duplicate:hover:not(:disabled),
+    .btn-detail-transfer:hover:not(:disabled) {
+      color: var(--color-brand-text-safe);
+      background: var(--color-brand-soft);
+      border-color: color-mix(in srgb, var(--color-brand) 36%, var(--color-border));
+    }
+
+    .btn-detail-transfer[aria-expanded="true"] {
+      color: var(--color-brand-text-safe);
+      background: var(--color-brand-soft);
+      border-color: var(--color-brand);
+    }
+
+    .transfer-dialog {
+      position: relative;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: min(440px, calc(100vw - 32px));
+      padding: 20px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 22px 60px color-mix(in srgb, var(--color-text) 24%, transparent);
+    }
+
+    .transfer-source-box {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 10px 12px;
+      background: var(--color-surface-alt);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .transfer-source-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-text);
+    }
+
+    .transfer-source-meta {
+      font-size: 12px;
+      color: var(--color-muted);
+    }
+
+    .transfer-warning-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--color-warning-callout-fg);
+      background: var(--color-warning-callout-bg);
+      border: 1px solid var(--color-warning-callout-border);
+      border-left: 3px solid var(--color-warning-fg);
+      border-radius: var(--radius-sm);
+    }
+
+    .transfer-warning-box svg {
+      flex: 0 0 auto;
+      margin-top: 1px;
+    }
+
+    .transfer-warning-title {
+      display: block;
+      margin-bottom: 2px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-warning-callout-fg);
+    }
+
+    .transfer-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .overlay[data-overlay="detail"].has-transfer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+    }
+
+    .overlay[data-overlay="detail"].has-transfer .detail-modal {
+      flex: 0 1 780px;
+      min-width: 0;
+    }
+
+    .overlay[data-overlay="detail"].has-transfer .transfer-dialog {
+      flex: 0 1 440px;
+      min-width: 0;
+    }
+
+    @media (max-width: 767px) {
+      .overlay[data-overlay="detail"].has-transfer {
+        align-items: flex-end;
+        justify-content: center;
+      }
+
+      .overlay[data-overlay="detail"].has-transfer .detail-modal {
+        flex: 0 1 auto;
+        width: 100%;
+      }
     }
 
     .detail-label-list {
@@ -3327,6 +3492,599 @@
       padding: 7px 9px;
       font-size: 12.5px;
       background: var(--color-surface);
+    }
+
+    .column-done-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      background: color-mix(in srgb, var(--color-success-bg) 68%, var(--color-surface));
+      border: 1px solid var(--color-success-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .column-done-summary {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--color-success-fg-strong);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn-archive-all {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 28px;
+      padding: 0 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-brand-text-safe);
+      background: var(--color-surface);
+      border: 1px solid color-mix(in srgb, var(--color-brand) 32%, var(--color-border));
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-archive-all:hover:not(:disabled) {
+      background: var(--color-brand-soft);
+      border-color: var(--color-brand);
+    }
+
+    .btn-archive-all:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .archive-done-dialog {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: min(440px, calc(100vw - 32px));
+      padding: 20px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 20px 56px color-mix(in srgb, var(--color-text) 20%, transparent);
+    }
+
+    .confirm-preview-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin: 0;
+      padding: 10px 12px;
+      list-style: none;
+      font-size: 12px;
+      color: var(--color-text);
+      background: var(--color-surface-alt);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .confirm-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .confirm-question {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--color-text);
+    }
+
+    .confirm-note {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.38;
+      color: var(--color-muted);
+    }
+
+    .offline-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 12px 20px 0;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-warning-fg-strong);
+      background: var(--color-warning-bg);
+      border: 1px solid var(--color-warning-border);
+      border-radius: var(--radius-md);
+    }
+
+    .today-view {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 20px 24px 32px;
+    }
+
+    .today-summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      box-shadow: 0 2px 10px color-mix(in srgb, var(--color-text) 4%, transparent);
+    }
+
+    .today-summary-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .today-summary-date {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .today-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      border-radius: var(--radius-full);
+    }
+
+    .today-stat-pill.is-overdue {
+      color: var(--color-danger-fg);
+      background: var(--color-danger-bg);
+      border: 1px solid var(--color-danger-border);
+    }
+
+    .today-stat-pill.is-due-today {
+      color: var(--color-warning-fg-strong);
+      background: var(--color-warning-bg);
+      border: 1px solid var(--color-warning-border);
+    }
+
+    .today-ws-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-muted);
+    }
+
+    .today-ws-select {
+      min-height: 34px;
+      padding: 0 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .today-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px 16px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      box-shadow: 0 2px 10px color-mix(in srgb, var(--color-text) 4%, transparent);
+    }
+
+    .today-section.is-overdue {
+      border-top: 3px solid var(--color-today-overdue-accent);
+      background: linear-gradient(180deg, var(--color-today-overdue-tint) 0%, var(--color-surface) 84px);
+    }
+
+    .today-section.is-due-today {
+      border-top: 3px solid var(--color-today-due-accent);
+      background: linear-gradient(180deg, var(--color-today-due-tint) 0%, var(--color-surface) 84px);
+    }
+
+    .today-section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--color-divider);
+    }
+
+    .today-section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--color-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .today-section-sub {
+      margin: 0;
+      font-size: 12px;
+      color: var(--color-muted);
+    }
+
+    .today-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .today-item-card {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 14px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-left: 3px solid var(--today-item-accent, var(--color-brand));
+      border-radius: 10px;
+      transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+    }
+
+    .today-item-card.is-overdue { --today-item-accent: var(--color-today-overdue-accent); }
+    .today-item-card.is-due-today { --today-item-accent: var(--color-today-due-accent); }
+
+    .today-item-card:hover {
+      border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
+      border-left-color: var(--today-item-accent, var(--color-brand));
+      box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 7%, transparent);
+    }
+
+    .today-item-main {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0;
+      text-align: left;
+      background: transparent;
+      border: 0;
+    }
+
+    .today-item-origin {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .today-ws-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--color-ws-pill-fg);
+      background: var(--color-ws-pill-bg);
+      border: 1px solid var(--color-ws-pill-border);
+      border-radius: 6px;
+    }
+
+    .today-col-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-info-fg);
+      background: var(--color-info-bg);
+      border: 1px solid var(--color-info-border);
+      border-radius: 6px;
+    }
+
+    .today-item-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--color-text);
+    }
+
+    .today-item-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .today-item-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-mark-done {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-success-fg-strong);
+      background: var(--color-success-bg);
+      border: 1px solid var(--color-success-border);
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+      transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
+    }
+
+    .btn-mark-done:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--color-success-border) 48%, var(--color-success-bg));
+      border-color: var(--color-success-fg);
+    }
+
+    .btn-mark-done:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .today-section-empty {
+      padding: 14px;
+      font-size: 12.5px;
+      color: var(--color-muted);
+      text-align: center;
+      background: var(--color-surface-alt);
+      border: 1px dashed var(--color-border-strong);
+      border-radius: var(--radius-sm);
+    }
+
+    .today-empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 40px 24px;
+      text-align: center;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
+    .today-empty-state h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--color-text);
+    }
+
+    .today-empty-state p {
+      margin: 0;
+      max-width: 440px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--color-muted);
+    }
+
+    .today-empty-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 4px;
+    }
+
+    .notif-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .notif-status-card,
+    .notif-delivery-card,
+    .notif-preview-box,
+    .notif-env-guide {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
+    .notif-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .notif-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      border-radius: var(--radius-full);
+      white-space: nowrap;
+    }
+
+    .notif-status-pill.is-active {
+      color: var(--color-success-fg-strong);
+      background: var(--color-success-bg);
+      border: 1px solid var(--color-success-border);
+    }
+
+    .notif-status-pill.is-unconfigured {
+      color: var(--color-warning-fg-strong);
+      background: var(--color-warning-bg);
+      border: 1px solid var(--color-warning-border);
+    }
+
+    .notif-status-pill.is-disabled {
+      color: var(--color-ws-pill-fg);
+      background: var(--color-ws-pill-bg);
+      border: 1px solid var(--color-ws-pill-border);
+    }
+
+    .notif-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .notif-meta-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 9px 10px;
+      background: var(--color-surface-alt);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .notif-meta-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-muted);
+    }
+
+    .notif-meta-value {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--color-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .notif-delivery-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .notif-last-run {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+
+    .btn-send-digest {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 0 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-on-brand);
+      background: linear-gradient(180deg, var(--color-brand-hover), var(--color-brand-active));
+      border: 1px solid color-mix(in srgb, var(--color-brand-active) 72%, transparent);
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+    }
+
+    .btn-send-digest:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .notif-message-preview {
+      margin: 0;
+      padding: 10px 12px;
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.38;
+      color: var(--color-text);
+      background: var(--color-preview-paper-bg);
+      border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-border));
+      border-radius: var(--radius-sm);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .notif-env-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    @media (min-width: 768px) {
+      .notif-env-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 10px;
+      }
+    }
+
+    .notif-env-item {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      font-size: 12px;
+      color: var(--color-muted);
+      background: var(--color-code-bg);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    .notif-env-key {
+      padding: 1px 6px;
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-code-border);
+      border-radius: 5px;
+    }
+
+    .notif-security-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      line-height: 1.38;
+      color: var(--color-info-fg);
+      background: var(--color-info-bg);
+      border: 1px solid var(--color-info-border);
+      border-radius: var(--radius-sm);
     }
 
     /* Archive view (Surface Recipe 2.10) */
@@ -3596,7 +4354,7 @@
         min-height: 64px;
         padding: 6px 9px;
         font-size: 12.5px;
-        line-height: 1.45;
+        line-height: 1.38;
       }
 
       .detail-desc-actions,
@@ -3755,11 +4513,15 @@
       .detail-danger-mobile {
         display: flex;
       }
+
+      .detail-card-ops-mobile {
+        display: flex;
+      }
     }
 
     @media (max-width: 767px) {
       .mobile-ws-trigger {
-        max-width: 62%;
+        max-width: 72%;
       }
 
       .mobile-ws-name {
@@ -3790,6 +4552,117 @@
       .overlay[data-overlay="labels"] {
         align-items: flex-end;
         padding: 0;
+      }
+
+      .detail-card-ops {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .btn-detail-duplicate,
+      .btn-detail-transfer {
+        min-height: 40px;
+        font-size: 12.5px;
+      }
+
+      .transfer-dialog {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-height: 76dvh;
+        overflow-y: auto;
+        border-bottom: 0;
+        border-radius: 18px 18px 0 0;
+        padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .transfer-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .btn-archive-all {
+        min-height: 34px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      .archive-done-dialog {
+        width: 100%;
+        margin-top: auto;
+        border-bottom: 0;
+        border-radius: 18px 18px 0 0;
+        padding: 18px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .overlay[data-overlay="archive-done"] {
+        padding: 0;
+        align-items: flex-end;
+      }
+
+      .confirm-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .offline-banner {
+        margin: 10px 14px 0;
+      }
+
+      .today-view {
+        gap: 14px;
+        padding: 12px 14px calc(88px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .today-summary-bar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 10px 12px;
+      }
+
+      .today-ws-filter {
+        justify-content: space-between;
+        width: 100%;
+      }
+
+      .today-ws-select {
+        flex: 1 1 auto;
+        min-height: 36px;
+      }
+
+      .today-section {
+        padding: 12px;
+      }
+
+      .today-item-card {
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+      }
+
+      .today-item-actions {
+        width: 100%;
+        align-items: stretch;
+      }
+
+      .btn-mark-done {
+        width: 100%;
+        min-height: 40px;
+      }
+
+      .notif-meta-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .notif-delivery-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .btn-send-digest {
+        width: 100%;
+        min-height: 42px;
       }
 
       .detail-modal {
@@ -3844,6 +4717,20 @@
 
       .detail-danger-mobile {
         display: flex;
+      }
+
+      .detail-card-ops-mobile {
+        display: flex;
+        padding: 10px 16px 0;
+      }
+
+      .detail-body > .detail-main:first-child {
+        order: -2;
+      }
+
+      .detail-card-ops {
+        position: relative;
+        z-index: 1;
       }
 
       .attachment-add-form {
@@ -3986,6 +4873,16 @@
       transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
     }
 
+    .sidebar-settings-btn {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      height: auto;
+      min-height: 46px;
+      padding: 7px 10px;
+      text-align: left;
+    }
+
     .sidebar-settings-btn:hover,
     .sidebar-archive-btn:hover {
       color: var(--color-text);
@@ -4010,12 +4907,13 @@
     .sidebar-settings-sub {
       font-size: 11px;
       font-weight: 500;
-      color: var(--color-subtle);
+      line-height: 1.3;
+      color: var(--color-muted);
     }
 
     .view-segmented {
       display: inline-grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       padding: 3px;
       gap: 3px;
       background: var(--color-surface-alt);
@@ -4041,6 +4939,28 @@
     }
 
     .view-seg-btn:hover { color: var(--color-text); }
+
+    .view-seg-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-brand-text-safe);
+      background: var(--color-brand-soft);
+      border: 1px solid color-mix(in srgb, var(--color-brand) 26%, var(--color-border));
+      border-radius: var(--radius-full);
+    }
+
+    .view-seg-badge.is-overdue {
+      color: var(--color-danger-fg);
+      background: var(--color-danger-bg);
+      border-color: var(--color-danger-border);
+    }
 
     .view-seg-btn[aria-selected="true"],
     .view-seg-btn[aria-pressed="true"] {
@@ -4489,7 +5409,7 @@
       display: flex;
       flex-direction: column;
       width: min(780px, calc(100vw - 32px));
-      max-height: min(88dvh, 820px);
+      max-height: min(94dvh, 900px);
       overflow: hidden;
       background: var(--color-surface);
       border: 1px solid var(--color-border);
@@ -5421,6 +6341,20 @@
       border-radius: var(--radius-sm);
     }
 
+    .ws-settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .ws-settings-grid .sheet-add-btn {
+      min-height: 40px;
+      padding: 6px 4px;
+      font-size: 11.5px;
+      text-align: center;
+      justify-content: center;
+    }
+
     .sheet-ws-shortcuts {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5459,7 +6393,21 @@
 
       .topbar-mobile .view-seg-btn {
         min-height: 34px;
-        font-size: 12.5px;
+        padding: 0 6px;
+        gap: 4px;
+        font-size: 12px;
+      }
+
+      .topbar-mobile .view-seg-btn svg {
+        width: 13px;
+        height: 13px;
+      }
+
+      .topbar-mobile .view-seg-badge {
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        font-size: 10px;
       }
 
       .mobile-row1 {
@@ -5577,9 +6525,18 @@
       }
 
       .settings-tab {
+        flex: 1 1 auto;
         min-height: 36px;
-        padding: 0 10px;
-        font-size: 12px;
+        padding: 6px 6px;
+        font-size: 11px;
+        justify-content: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .notif-last-run {
+        flex: 0 0 auto;
       }
 
       .manage-row {
@@ -5990,7 +6947,7 @@
             </svg>
             <span>Atur Papan</span>
           </span>
-          <span class="sidebar-settings-sub">Kolom, Template, Field</span>
+          <span class="sidebar-settings-sub">Kolom, Template, Field, Notifikasi</span>
         </button>
         <button type="button" class="sidebar-archive-btn" data-open-archive aria-pressed="false">
           <span class="sidebar-archive-label">
@@ -6033,6 +6990,16 @@
           </div>
           <div class="topbar-row-actions topbar-actions-group">
             <div class="view-segmented" role="tablist" aria-label="Tampilan papan desktop">
+              <button type="button" class="view-seg-btn" data-view-switch="today" role="tab" aria-selected="false" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="5.5" width="16" height="14.5" rx="2.5"></rect>
+                  <path d="M8 3.5v4"></path>
+                  <path d="M16 3.5v4"></path>
+                  <path d="M4 10h16"></path>
+                </svg>
+                <span>Hari Ini</span>
+                <span class="view-seg-badge is-overdue" data-today-badge hidden>0</span>
+              </button>
               <button type="button" class="view-seg-btn" data-view-switch="board" role="tab" aria-selected="true" aria-pressed="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="3.5" y="4" width="17" height="16" rx="3"></rect>
@@ -6117,6 +7084,16 @@
         </div>
         <div class="mobile-toggle-row">
           <div class="view-segmented" role="tablist" aria-label="Tampilan papan mobile">
+            <button type="button" class="view-seg-btn" data-view-switch="today" role="tab" aria-selected="false" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="5.5" width="16" height="14.5" rx="2.5"></rect>
+                <path d="M8 3.5v4"></path>
+                <path d="M16 3.5v4"></path>
+                <path d="M4 10h16"></path>
+              </svg>
+              <span>Hari Ini</span>
+              <span class="view-seg-badge is-overdue" data-today-badge hidden>0</span>
+            </button>
             <button type="button" class="view-seg-btn" data-view-switch="board" role="tab" aria-selected="true" aria-pressed="true">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="3.5" y="4" width="17" height="16" rx="3"></rect>
@@ -6165,6 +7142,13 @@
         </div>
 
         <div class="dnd-banner" data-dnd-banner hidden></div>
+
+        <section class="today-view" data-today-view hidden aria-label="Tugas hari ini dan terlambat"></section>
+
+        <div class="offline-banner" data-offline-banner hidden role="status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5 20 19H4L12 4.5Z"></path><path d="M12 10v4"></path><path d="M12 16.5h.01"></path></svg>
+          <span>Anda sedang offline. Perubahan dinonaktifkan hingga koneksi kembali.</span>
+        </div>
 
         <section class="board" data-board aria-label="Papan Kanban"></section>
 
@@ -6443,6 +7427,11 @@
           </svg>
         </button>
       </header>
+      <div class="detail-card-ops-mobile" data-detail-card-ops-mobile>
+        <p class="detail-section-title">Aksi Kartu</p>
+        <div class="detail-card-ops" data-detail-card-ops></div>
+        <p class="lock-reason" data-detail-card-ops-reason hidden></p>
+      </div>
       <div class="detail-body">
         <div class="detail-main">
           <section class="detail-section" aria-labelledby="detail-desc-title">
@@ -6505,7 +7494,7 @@
           </section>
 
           <section class="detail-danger-zone detail-danger-mobile" aria-label="Aksi tugas">
-            <p class="detail-section-title">Aksi</p>
+            <p class="detail-section-title">Status &amp; Hapus</p>
             <div class="detail-actions-row" data-detail-actions></div>
           </section>
         </div>
@@ -6539,12 +7528,16 @@
             <button type="button" class="btn-secondary btn-sm" data-open-labels>Kelola Label</button>
           </div>
           <div class="detail-danger-zone detail-danger-desktop" aria-label="Aksi tugas">
-            <p class="detail-section-title">Aksi</p>
+            <p class="detail-section-title">Aksi Kartu</p>
+            <div class="detail-card-ops" data-detail-card-ops></div>
+            <p class="lock-reason" data-detail-card-ops-reason hidden></p>
+            <p class="detail-section-title">Status &amp; Hapus</p>
             <div class="detail-actions-row" data-detail-actions></div>
           </div>
         </aside>
       </div>
     </div>
+    <div class="transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-title" data-transfer-dialog hidden></div>
   </div>
 
   <!-- Atur Papan modal / sheet (Kelola Kolom, Template, Custom Field) -->
@@ -6582,10 +7575,16 @@
           <button type="button" class="settings-tab" data-settings-tab="columns" role="tab" aria-selected="true">Kelola Kolom</button>
           <button type="button" class="settings-tab" data-settings-tab="templates" role="tab" aria-selected="false">Template</button>
           <button type="button" class="settings-tab" data-settings-tab="custom-fields" role="tab" aria-selected="false">Custom Field</button>
+          <button type="button" class="settings-tab" data-settings-tab="notifications" role="tab" aria-selected="false">Notifikasi</button>
         </div>
       </header>
       <div class="settings-body" data-settings-body></div>
     </div>
+  </div>
+
+  <!-- Dialog konfirmasi Arsipkan semua (D-26) -->
+  <div class="overlay" data-overlay="archive-done" hidden>
+    <div class="archive-done-dialog" role="alertdialog" aria-modal="true" aria-labelledby="archive-done-title" aria-describedby="archive-done-question" data-archive-done-dialog></div>
   </div>
 
   <!-- Label manager modal -->
@@ -6698,6 +7697,10 @@
   <nav class="preview-nav" data-preview-nav aria-label="Navigasi pratinjau prototype">
     <span class="preview-label">Pratinjau</span>
     <button type="button" class="preview-btn is-active" data-preview="board">Papan</button>
+    <button type="button" class="preview-btn" data-preview="today">Hari Ini</button>
+    <button type="button" class="preview-btn" data-preview="archive-done">Arsipkan Selesai</button>
+    <button type="button" class="preview-btn" data-preview="card-actions">Aksi Kartu</button>
+    <button type="button" class="preview-btn" data-preview="notifications">Notifikasi</button>
     <button type="button" class="preview-btn" data-preview="columns">Kolom</button>
     <button type="button" class="preview-btn" data-preview="dnd">DnD</button>
     <button type="button" class="preview-btn" data-preview="templates">Template</button>
@@ -6938,6 +7941,22 @@
           custom_values: { 1: 'PT Nusantara Digital', 3: 'Lunas' }
         },
         {
+          id: 12, workspace_id: 1, column_id: 104, position: 20,
+          title: 'Audit skema database awal',
+          description: 'Audit skema database awal untuk memastikan struktur data awal sudah aman.',
+          priority: 'sedang', start_date: '2026-12-05', due_date: '2026-12-09', archived_at: null,
+          labels: [1], checklist: [], attachments: [], activities: [],
+          custom_values: { 1: 'PT Nusantara Digital', 3: 'Lunas' }
+        },
+        {
+          id: 13, workspace_id: 1, column_id: 104, position: 30,
+          title: 'Konfigurasi domain staging internal',
+          description: 'Konfigurasi domain staging internal agar dapat diuji tim klien.',
+          priority: 'rendah', start_date: '2026-12-06', due_date: '2026-12-11', archived_at: null,
+          labels: [1], checklist: [], attachments: [], activities: [],
+          custom_values: { 3: 'Lunas' }
+        },
+        {
           id: 9, workspace_id: 1, column_id: 102, position: 40,
           title: 'Draf awal arsitektur modul katalog',
           description: 'Draf awal arsitektur modul katalog untuk diskusi internal.',
@@ -6948,18 +7967,24 @@
           custom_values: {}
         },
         {
-          id: 10, workspace_id: 2, column_id: 201, position: 10,
-          title: 'Rapikan catatan rapat mingguan',
-          description: 'Ringkas keputusan rapat mingguan dan tindak lanjutnya.',
-          priority: 'sedang', start_date: null, due_date: '2027-01-03', archived_at: null,
-          labels: [6], checklist: [], attachments: [], activities: [], custom_values: {}
+          id: 10, workspace_id: 2, column_id: 202, position: 10,
+          title: 'Perbarui catatan anggaran rumah tangga',
+          description: 'Perbarui catatan anggaran rumah tangga dan sesuaikan rencana belanja bulan berjalan.',
+          priority: 'sedang', start_date: '2026-12-26', due_date: '2026-12-29', archived_at: null,
+          labels: [7],
+          checklist: [
+            { id: 1, title: 'Periksa mutasi rekening', is_done: true, position: 10 },
+            { id: 2, title: 'Perbarui pos belanja bulanan', is_done: false, position: 20 },
+            { id: 3, title: 'Catat target hemat bulan depan', is_done: false, position: 30 }
+          ],
+          attachments: [], activities: [], custom_values: {}
         },
         {
-          id: 11, workspace_id: 2, column_id: 202, position: 10,
-          title: 'Tinjau anggaran belanja bulanan',
-          description: 'Tinjau pos belanja bulanan dan catat pengeluaran yang perlu dihemat.',
-          priority: 'rendah', start_date: '2026-12-27', due_date: '2026-12-30', archived_at: null,
-          labels: [7], checklist: [], attachments: [], activities: [], custom_values: {}
+          id: 11, workspace_id: 2, column_id: 201, position: 10,
+          title: 'Jadwalkan servis rutin kendaraan',
+          description: 'Jadwalkan servis rutin kendaraan dan siapkan daftar periksa sebelum berangkat.',
+          priority: 'rendah', start_date: null, due_date: '2026-12-31', archived_at: null,
+          labels: [], checklist: [], attachments: [], activities: [], custom_values: {}
         }
       ];
 
@@ -7007,7 +8032,15 @@
         calMonth: '2026-12',
         calSelectedDate: '2026-12-31',
         drag: null,
-        dragListeners: null
+        dragListeners: null,
+        todayState: 'normal',
+        offline: false,
+        todayWorkspaceFilter: 'semua',
+        notifState: 'active',
+        archiveDone: { count: 3 },
+        transferOpen: false,
+        transferState: 'normal',
+        singleWorkspace: false
       };
 
       var labelState = { editingId: null, color: 'blue' };
@@ -7024,6 +8057,12 @@
       var labelsOverlay = document.querySelector('[data-overlay="labels"]');
       var confirmOverlay = document.querySelector('[data-overlay="confirm"]');
       var settingsOverlay = document.querySelector('[data-overlay="settings"]');
+      var transferOverlay = null; // dialog transfer kini di dalam overlay detail (bukan overlay terpisah)
+      var archiveDoneOverlay = document.querySelector('[data-overlay="archive-done"]');
+      var todayViewEl = document.querySelector('[data-today-view]');
+      var offlineBannerEl = document.querySelector('[data-offline-banner]');
+      var detailCardOpsEls = Array.prototype.slice.call(document.querySelectorAll('[data-detail-card-ops]'));
+      var detailCardOpsReasonEls = Array.prototype.slice.call(document.querySelectorAll('[data-detail-card-ops-reason]'));
       var modalForm = document.querySelector('[data-form="modal"]');
       var sheetForm = document.querySelector('[data-form="sheet"]');
       var modalTitleEl = document.getElementById('modal-title');
@@ -7145,6 +8184,11 @@
 
       function columnById(id) {
         return columns.find(function (col) { return col.id === Number(id); }) || null;
+      }
+
+      function columnsOfWorkspace(workspaceId) {
+        return columns.filter(function (col) { return col.workspace_id === workspaceId; })
+          .slice().sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
       }
 
       function activeLabels() {
@@ -7326,6 +8370,135 @@
         return counts;
       }
 
+      var PRIORITY_ORDER = { tinggi: 0, sedang: 1, rendah: 2 };
+      var NOTIF_PREVIEW_TEXT = 'Ringkasan Kanban Harian \u2014 Kamis, 31 Des 2026 (07:00 WIB)\n\nTerlambat (2):\n- [Proyek Klien / Dikerjakan] Integrasi halaman tagihan otomatis (Tinggi \u00b7 28 Des)\n- [Pribadi / Berjalan] Perbarui catatan anggaran rumah tangga (Sedang \u00b7 29 Des)\n\nHari ini (3):\n- [Proyek Klien / Menunggu Klien] Konfirmasi persetujuan kontrak tahap 2 (Tinggi \u00b7 31 Des)\n- [Proyek Klien / Dikerjakan] Finalisasi revisi desain dasbor (Sedang \u00b7 31 Des)\n- [Pribadi / Belum] Jadwalkan servis rutin kendaraan (Rendah \u00b7 31 Des)\n\nTotal perlu perhatian: 5 tugas aktif lintas 2 workspace.';
+
+      function todayDataset(forceEmpty) {
+        if (forceEmpty === 'empty' || state.todayState === 'empty') {
+          return { overdue: [], dueToday: [], total: 0, overdueCount: 0, dueTodayCount: 0 };
+        }
+        var pool = tasks.filter(function (task) {
+          return !task.archived_at && !columnIsDone(task) && task.due_date;
+        });
+        var overdue = pool.filter(function (task) { return task.due_date < todayWIB; })
+          .slice().sort(function (a, b) {
+            if (a.due_date !== b.due_date) { return a.due_date < b.due_date ? -1 : 1; }
+            var pa = PRIORITY_ORDER[a.priority] || 0;
+            var pb = PRIORITY_ORDER[b.priority] || 0;
+            if (pa !== pb) { return pa - pb; }
+            return a.id - b.id;
+          });
+        var dueToday = pool.filter(function (task) { return task.due_date === todayWIB; })
+          .slice().sort(function (a, b) {
+            var pa = PRIORITY_ORDER[a.priority] || 0;
+            var pb = PRIORITY_ORDER[b.priority] || 0;
+            if (pa !== pb) { return pa - pb; }
+            return a.id - b.id;
+          });
+        return {
+          overdue: overdue,
+          dueToday: dueToday,
+          total: 0,
+          overdueCount: overdue.length,
+          dueTodayCount: dueToday.length
+        };
+      }
+
+      function todayDueText(task) {
+        var d = parseIsoDate(task.due_date);
+        return MONTHS[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCDate();
+      }
+
+      function todayItemHtml(task, kind) {
+        var ws = workspaceById(task.workspace_id);
+        var col = columnById(task.column_id);
+        var stats = checklistStats(task);
+        var badge = kind === 'overdue'
+          ? '<span class="due-badge" data-urgency="overdue">' + ICONS.alert + 'Terlambat \u00b7 ' + todayDueText(task) + '</span>'
+          : '<span class="due-badge" data-urgency="today">' + ICONS.clock + 'Hari ini \u00b7 ' + todayDueText(task) + '</span>';
+        var labelsHtml = taskLabels(task).map(labelBadgeHtml).join('');
+        var progress = stats.total > 0
+          ? '<span class="meta-pill' + (stats.done === stats.total ? ' done' : '') + '">' + ICONS.check + stats.done + '/' + stats.total + '</span>'
+          : '';
+        var doneColId = null;
+        if (ws) {
+          columnsOfWorkspace(ws.id).forEach(function (c) {
+            if (c.is_done && doneColId === null) { doneColId = c.id; }
+          });
+        }
+        var reason = doneColId === null ? 'Workspace belum punya kolom selesai' : '';
+        var disabled = state.offline || doneColId === null;
+        var titleAttr = state.offline ? 'Tandai Selesai dinonaktifkan saat offline.' : (reason ? escapeHtml(reason) : '');
+        return '<article class="today-item-card is-' + kind + '">' +
+          '<button type="button" class="today-item-main" data-today-open="' + task.id + '" aria-label="Buka detail ' + escapeHtml(task.title) + '">' +
+            '<span class="today-item-origin">' +
+              '<span class="today-ws-badge">' + escapeHtml(ws ? ws.name : 'Workspace') + '</span>' +
+              '<span class="today-col-badge">' + escapeHtml(col ? col.name : 'Tanpa kolom') + '</span>' +
+            '</span>' +
+            '<span class="today-item-title">' + escapeHtml(task.title) + '</span>' +
+            '<span class="today-item-meta">' + priorityBadgeHtml(task.priority) + badge + progress + labelsHtml + '</span>' +
+          '</button>' +
+          '<div class="today-item-actions">' +
+            '<button type="button" class="btn-mark-done" data-mark-done="' + task.id + '" data-done-column="' + (doneColId === null ? '' : doneColId) + '"' + (disabled ? ' disabled' : '') + (titleAttr ? ' title="' + titleAttr + '"' : '') + '>' + ICONS.check + '<span>Tandai Selesai</span></button>' +
+            (reason && !state.offline ? '<span class="lock-reason">' + ICONS.lock + '<span>' + escapeHtml(reason) + '</span></span>' : '') +
+          '</div>' +
+        '</article>';
+      }
+
+      function todaySectionHtml(kind, title, sub, list) {
+        var isOverdue = kind === 'overdue';
+        var emptyText = isOverdue ? 'Tidak ada tugas yang terlambat.' : 'Tidak ada tugas jatuh tempo hari ini.';
+        var items = list.map(function (task) { return todayItemHtml(task, kind); }).join('');
+        var body = list.length ? '<div class="today-list">' + items + '</div>' : '<div class="today-section-empty">' + emptyText + '</div>';
+        return '<section class="today-section ' + (isOverdue ? 'is-overdue' : 'is-due-today') + '" data-today-section="' + kind + '">' +
+          '<div class="today-section-head"><h2 class="today-section-title">' + ICONS[isOverdue ? 'alert' : 'clock'] + '<span>' + title + ' (' + list.length + ')</span></h2><p class="today-section-sub">' + sub + '</p></div>' +
+          body +
+        '</section>';
+      }
+
+      function renderTodayView() {
+        if (!todayViewEl) { return; }
+        var data = todayDataset();
+        var forcedEmpty = state.todayState === 'empty';
+        var partial = state.todayState === 'partial';
+        var overdue = partial ? [] : data.overdue;
+        var dueToday = partial ? data.dueToday : (forcedEmpty ? [] : data.dueToday);
+        var total = overdue.length + dueToday.length;
+        var todayBadge = document.querySelectorAll('[data-today-badge]');
+        todayBadge.forEach(function (el) {
+          el.hidden = total === 0;
+          el.textContent = String(total);
+        });
+        var wsOptions = '<option value="semua">Semua Workspace</option>' + workspaces.map(function (ws) {
+          return '<option value="' + ws.id + '"' + (state.todayWorkspaceFilter === String(ws.id) ? ' selected' : '') + '>' + escapeHtml(ws.name) + '</option>';
+        }).join('');
+        if (state.todayState === 'empty') {
+          todayViewEl.innerHTML = '<div class="today-empty-state">' +
+            '<h2>Semua tugas hari ini sudah terkendali</h2>' +
+            '<p>Tidak ada tugas terlambat atau jatuh tempo hari ini di seluruh workspace.</p>' +
+            '<div class="today-empty-actions"><button type="button" class="btn-secondary" data-today-open-board>Buka Papan</button><button type="button" class="btn-primary" data-open-add>' + ICONS.plus + '<span>Tambah Tugas</span></button></div>' +
+          '</div>';
+          return;
+        }
+        var applyFilter = function (list) {
+          if (state.todayWorkspaceFilter === 'semua') { return list; }
+          return list.filter(function (task) { return task.workspace_id === Number(state.todayWorkspaceFilter); });
+        };
+        var shownOverdue = applyFilter(overdue);
+        var shownDue = applyFilter(dueToday);
+        var summary = '<div class="today-summary-bar">' +
+          '<div class="today-summary-stats">' +
+            '<span class="today-summary-date">' + longDateLabel(todayWIB) + '</span>' +
+            '<span class="today-stat-pill is-overdue">' + ICONS.alert + 'Terlambat: ' + overdue.length + '</span>' +
+            '<span class="today-stat-pill is-due-today">' + ICONS.clock + 'Hari ini: ' + dueToday.length + '</span>' +
+          '</div>' +
+          '<label class="today-ws-filter">Workspace <select class="today-ws-select" data-today-ws-filter aria-label="Filter workspace Hari Ini">' + wsOptions + '</select></label>' +
+        '</div>';
+        todayViewEl.innerHTML = summary +
+          todaySectionHtml('overdue', 'Terlambat', 'melewati tenggat', shownOverdue) +
+          todaySectionHtml('due-today', 'Hari ini', 'jatuh tempo hari ini', shownDue);
+      }
+
       function visibleTasks() {
         var q = normalize(state.query);
         return activeWorkspaceTasks().filter(function (task) {
@@ -7502,6 +8675,14 @@
           }
 
           var donePill = col.is_done ? '<span class="column-done-pill">' + ICONS.check + 'Selesai</span>' : '';
+          var doneActions = '';
+          if (col.is_done && state.view === 'board' && colTasks.length > 0) {
+            var offlineTitle = state.offline ? ' title="Arsip massal dinonaktifkan saat offline."' : '';
+            doneActions = '<div class="column-done-actions">' +
+              '<span class="column-done-summary">' + colTasks.length + ' kartu selesai</span>' +
+              '<button type="button" class="btn-archive-all" data-archive-all="' + col.id + '"' + (state.offline ? ' disabled' : '') + offlineTitle + '>' + ICONS.archive + '<span>Arsipkan semua</span></button>' +
+            '</div>';
+          }
           var dropHint = isTarget ? '<span class="column-drop-hint">Target kolom</span>' : '';
           var countShown = colTasks.length;
           html += '<section class="column' + (isTarget ? ' is-drop-target' : '') + '" data-column-id="' + col.id + '" data-done="' + (col.is_done ? 'true' : 'false') + '" aria-labelledby="column-title-' + col.id + '">' +
@@ -7517,6 +8698,7 @@
                 '<button type="button" class="icon-btn" data-open-add data-column-id="' + col.id + '" aria-label="Tambah tugas di kolom ' + escapeHtml(col.name) + '">' + ICONS.plus + '</button>' +
               '</div>' +
             '</header>' +
+            doneActions +
             '<div class="cards">' + cardsHtml + '</div>' +
           '</section>';
         });
@@ -7551,19 +8733,24 @@
         var hasFilter = normalize(state.query) !== '' || state.priority !== 'semua' || state.labelId !== null;
 
         document.querySelectorAll('[data-ws-title]').forEach(function (el) { el.textContent = ws.name; });
-        document.querySelectorAll('[data-ws-trigger-name]').forEach(function (el) { el.textContent = ws.name; });
-        document.querySelectorAll('[data-mobile-ws-count]').forEach(function (el) { el.textContent = '\u00b7 ' + wsTasks.length; });
+        document.querySelectorAll('[data-ws-trigger-name]').forEach(function (el) { el.textContent = state.view === 'today' ? 'Semua Workspace' : ws.name; });
+        document.querySelectorAll('[data-mobile-ws-count]').forEach(function (el) { el.textContent = state.view === 'today' ? '' : '\u00b7 ' + wsTasks.length; });
         document.querySelectorAll('[data-task-count]').forEach(function (el) { el.textContent = wsTasks.length + ' tugas'; });
         document.querySelectorAll('[data-archive-count]').forEach(function (el) { el.textContent = String(archived.length); });
         document.querySelectorAll('[data-page-kicker]').forEach(function (el) {
-          el.textContent = state.view === 'archive' ? 'Arsip Tugas' : (state.view === 'calendar' ? 'Kalender Deadline' : 'Papan Tugas');
+          el.textContent = state.view === 'archive' ? 'Arsip Tugas' : (state.view === 'calendar' ? 'Kalender Deadline' : (state.view === 'today' ? 'Lintas Semua Workspace' : 'Papan Tugas'));
+        });
+        document.querySelectorAll('[data-ws-title]').forEach(function (el) {
+          if (state.view === 'today') {
+            el.textContent = 'Hari Ini';
+          }
         });
         document.querySelectorAll('[data-open-archive]').forEach(function (el) {
           el.setAttribute('aria-pressed', state.view === 'archive' ? 'true' : 'false');
         });
         document.querySelectorAll('[data-view-switch]').forEach(function (btn) {
           var target = btn.getAttribute('data-view-switch');
-          var active = (target === 'calendar' && state.view === 'calendar') || (target === 'board' && state.view !== 'calendar' && state.view !== 'archive');
+          var active = (target === 'calendar' && state.view === 'calendar') || (target === 'today' && state.view === 'today') || (target === 'board' && state.view === 'board');
           btn.setAttribute('aria-selected', active ? 'true' : 'false');
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
@@ -7571,7 +8758,10 @@
           modalWsEl.textContent = ws.name;
         }
         if (topbarFiltersEl) {
-          topbarFiltersEl.hidden = state.view === 'archive';
+          topbarFiltersEl.hidden = state.view === 'archive' || state.view === 'today';
+        }
+        if (offlineBannerEl) {
+          offlineBannerEl.hidden = !state.offline;
         }
 
         updateCounts(counts);
@@ -7585,6 +8775,12 @@
         }
 
         var showGlobalEmpty = state.view === 'board' && hasFilter && filtered.length === 0;
+        if (todayViewEl) {
+          todayViewEl.hidden = state.view !== 'today';
+          if (!todayViewEl.hidden) {
+            renderTodayView();
+          }
+        }
         if (boardEl) {
           boardEl.hidden = state.view !== 'board' || showGlobalEmpty;
           if (!boardEl.hidden) {
@@ -8040,9 +9236,62 @@
           settingsBodyEl.innerHTML = renderColumnsTab();
         } else if (state.settingsTab === 'templates') {
           settingsBodyEl.innerHTML = renderTemplatesTab();
+        } else if (state.settingsTab === 'notifications') {
+          settingsBodyEl.innerHTML = renderNotificationsTab();
         } else {
           settingsBodyEl.innerHTML = renderCustomFieldsTab();
         }
+      }
+
+      function renderNotificationsTab() {
+        var unconfigured = state.notifState === 'unconfigured';
+        var pillClass = unconfigured ? 'is-unconfigured' : 'is-active';
+        var pillText = unconfigured ? 'Belum dikonfigurasi di .env' : 'Aktif \u00b7 07:00 WIB';
+        var statusEnv = unconfigured ? 'Belum lengkap di .env' : 'Terkonfigurasi (rahasia disembunyikan)';
+        var lastRun = unconfigured ? 'Belum pernah dikirim' : '31 Des 2026, 07:00 WIB';
+        var lastPillClass = unconfigured ? 'is-disabled' : 'is-active';
+        var lastPillText = unconfigured ? 'Belum pernah' : 'Berhasil';
+        var lastSummary = unconfigured ? 'Belum ada ringkasan terkirim.' : 'Terkirim (2 terlambat, 3 hari ini)';
+        var sendDisabled = unconfigured || state.offline;
+        var sendTitle = state.offline ? 'Pengiriman dinonaktifkan saat offline.' : (unconfigured ? 'Lengkapi variabel Telegram di .env mesin target untuk mengaktifkan pengiriman.' : '');
+        var lockReason = unconfigured
+          ? 'Lengkapi variabel Telegram di .env mesin target untuk mengaktifkan pengiriman.'
+          : (state.offline ? 'Pengiriman dinonaktifkan saat offline.' : '');
+        var envItems = [
+          ['TELEGRAM_BOT_TOKEN', 'Token bot Telegram (rahasia, hanya di .env mesin target).'],
+          ['TELEGRAM_CHAT_ID', 'Chat ID tujuan pengiriman (rahasia, hanya di .env mesin target).'],
+          ['TELEGRAM_DIGEST_ENABLED', 'Aktifkan ringkasan harian (true/false).'],
+          ['TELEGRAM_DIGEST_TIME', 'Jam kirim harian WIB, misalnya 07:00.']
+        ].map(function (item) {
+          return '<li class="notif-env-item"><code class="notif-env-key">' + item[0] + '</code><span>' + item[1] + '</span></li>';
+        }).join('');
+        return '<div class="notif-panel" data-notif-panel>' +
+          '<section class="notif-status-card">' +
+            '<div class="notif-card-head"><h3 class="detail-section-title">Ringkasan Harian Telegram</h3><span class="notif-status-pill ' + pillClass + '">' + pillText + '</span></div>' +
+            '<div class="notif-meta-grid">' +
+              '<div class="notif-meta-cell"><span class="notif-meta-label">Jadwal Harian</span><span class="notif-meta-value">07:00 WIB</span></div>' +
+              '<div class="notif-meta-cell"><span class="notif-meta-label">Status .env</span><span class="notif-meta-value">' + statusEnv + '</span></div>' +
+              '<div class="notif-meta-cell"><span class="notif-meta-label">Cakupan</span><span class="notif-meta-value">Semua workspace</span></div>' +
+            '</div>' +
+          '</section>' +
+          '<section class="notif-delivery-card">' +
+            '<div class="notif-card-head"><h3 class="detail-section-title">Pengiriman Terakhir</h3><span class="notif-status-pill ' + lastPillClass + '">' + lastPillText + '</span></div>' +
+            '<div class="notif-delivery-row">' +
+              '<div class="notif-last-run"><span class="notif-meta-label">Terakhir dikirim</span><span class="notif-meta-value">' + lastRun + '</span><span class="today-section-sub">' + lastSummary + '</span></div>' +
+              '<button type="button" class="btn-send-digest" data-send-digest"' + (sendDisabled ? ' disabled' : '') + (sendTitle ? ' title="' + escapeHtml(sendTitle) + '"' : '') + '>' + ICONS.clock + '<span>Kirim Ringkasan Sekarang</span></button>' +
+            '</div>' +
+            (lockReason ? '<p class="lock-reason">' + ICONS.lock + '<span>' + escapeHtml(lockReason) + '</span></p>' : '') +
+          '</section>' +
+          '<section class="notif-preview-box">' +
+            '<h3 class="detail-section-title">Pratinjau Format Pesan</h3>' +
+            '<pre class="notif-message-preview">' + escapeHtml(NOTIF_PREVIEW_TEXT) + '</pre>' +
+          '</section>' +
+          '<section class="notif-env-guide">' +
+            '<h3 class="detail-section-title">Panduan Variabel .env (Read-Only)</h3>' +
+            '<ul class="notif-env-list">' + envItems + '</ul>' +
+            '<div class="notif-security-note">' + ICONS.lock + '<span>Nilai token dan chat ID tidak pernah ditampilkan atau diinput di UI. Isi variabel hanya di berkas .env pada mesin target.</span></div>' +
+          '</section>' +
+        '</div>';
       }
 
       /* ===== Label filters, workspaces, forms ===== */
@@ -8186,10 +9435,11 @@
 
         sheetHtml += '<div class="sheet-divider"></div>';
         sheetHtml += '<p class="filter-sheet-section-label">Atur Papan</p>';
-        sheetHtml += '<div class="sheet-ws-shortcuts">' +
+        sheetHtml += '<div class="ws-settings-grid">' +
           '<button type="button" class="sheet-add-btn" data-open-settings="columns">Kelola Kolom</button>' +
           '<button type="button" class="sheet-add-btn" data-open-settings="templates">Template</button>' +
           '<button type="button" class="sheet-add-btn" data-open-settings="custom-fields">Custom Field</button>' +
+          '<button type="button" class="sheet-add-btn" data-open-settings="notifications">Notifikasi</button>' +
         '</div>';
         sheetHtml += '<button type="button" class="sheet-add-btn" data-sheet-archive>Lihat Arsip (' + workspaceArchivedCount(state.workspaceId) + ')</button>';
         sheetHtml += '<button type="button" class="sheet-add-btn" data-sheet-labels>Kelola Label</button>';
@@ -8256,7 +9506,7 @@
       }
 
       function anyOverlayOpen() {
-        return [modalOverlay, taskSheetOverlay, wsSheetOverlay, filterSheetOverlay, detailOverlay, labelsOverlay, confirmOverlay, settingsOverlay].some(function (el) {
+        return [modalOverlay, taskSheetOverlay, wsSheetOverlay, filterSheetOverlay, detailOverlay, labelsOverlay, confirmOverlay, settingsOverlay, archiveDoneOverlay].some(function (el) {
           return el && !el.hidden;
         });
       }
@@ -8283,6 +9533,17 @@
             navBoard.removeAttribute('aria-current');
           } else {
             navBoard.setAttribute('aria-current', 'page');
+          }
+        }
+        var segToday = document.querySelector('[data-view-switch="today"]');
+        if (segToday) {
+          var todayTotal = tasks.filter(function (task) {
+            return !task.archived_at && !columnIsDone(task) && task.due_date && (task.due_date < todayWIB || task.due_date === todayWIB);
+          }).length;
+          var badge = segToday.querySelector('[data-today-badge]');
+          if (badge) {
+            badge.hidden = todayTotal === 0;
+            badge.textContent = String(todayTotal);
           }
         }
         if (navWorkspaces) {
@@ -8431,11 +9692,13 @@
       }
 
       function closeAllOverlays() {
-        [modalOverlay, taskSheetOverlay, wsSheetOverlay, filterSheetOverlay, detailOverlay, labelsOverlay, confirmOverlay, settingsOverlay].forEach(function (el) {
+        [modalOverlay, taskSheetOverlay, wsSheetOverlay, filterSheetOverlay, detailOverlay, labelsOverlay, confirmOverlay, settingsOverlay, archiveDoneOverlay].forEach(function (el) {
           if (el) {
             el.hidden = true;
           }
         });
+        state.transferOpen = false;
+        detailOverlay.classList.remove('has-transfer');
         state.detailTaskId = null;
         state.editingId = null;
         state.editingWsId = null;
@@ -8455,7 +9718,15 @@
       function closeWsSheet() { wsSheetOverlay.hidden = true; state.wsFormMode = null; state.editingWsId = null; state.focusWsInput = false; syncChrome(); }
       function closeFilterSheet() { filterSheetOverlay.hidden = true; syncChrome(); }
       function closeConfirm() { confirmOverlay.hidden = true; state.pendingConfirm = null; syncChrome(); }
-      function closeDetail() { detailOverlay.hidden = true; state.detailTaskId = null; syncChrome(); }
+      function closeDetail() {
+        closeTransferDialog();
+        if (archiveDoneOverlay) { archiveDoneOverlay.hidden = true; }
+        detailOverlay.hidden = true;
+        state.detailTaskId = null;
+        state.transferOpen = false;
+        detailOverlay.classList.remove('has-transfer');
+        syncChrome();
+      }
       function closeSettings() {
         settingsOverlay.hidden = true;
         state.editingColumnId = null;
@@ -8549,7 +9820,7 @@
         settingsOverlay.hidden = false;
         renderSettings();
         syncChrome();
-        setPreviewActive(tab === 'templates' ? 'templates' : (tab === 'custom-fields' ? 'custom-fields' : 'columns'));
+        setPreviewActive(tab === 'templates' ? 'templates' : (tab === 'custom-fields' ? 'custom-fields' : (tab === 'notifications' ? 'notifications' : 'columns')));
       }
 
       function openFormForViewport(task, defaultColumnId, dueDate) {
@@ -9093,6 +10364,31 @@
         if (detailDueBadgeEl) {
           detailDueBadgeEl.innerHTML = dueBadgeHtml(task);
         }
+        if (detailCardOpsEls.length) {
+          var archived = !!task.archived_at;
+          var singleWs = state.singleWorkspace || workspaces.length <= 1;
+          var dupDisabled = archived || state.offline;
+          var transferDisabled = archived || state.offline || singleWs;
+          var dupTitle = state.offline ? 'Dinonaktifkan saat offline.' : (archived ? 'Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.' : '');
+          var transferTitle = state.offline ? 'Dinonaktifkan saat offline.' : (archived ? 'Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.' : (singleWs ? 'Tambahkan workspace lain untuk memindahkan kartu.' : ''));
+          var opsHtml = '<button type="button" class="btn-detail-duplicate" data-detail-duplicate"' + (dupDisabled ? ' disabled' : '') + (dupTitle ? ' title="' + escapeHtml(dupTitle) + '"' : '') + '>' + ICONS.plus + '<span>Duplikat</span></button>' +
+            '<button type="button" class="btn-detail-transfer" data-detail-transfer aria-expanded="' + (state.transferOpen ? 'true' : 'false') + '"' + (transferDisabled ? ' disabled' : '') + (transferTitle ? ' title="' + escapeHtml(transferTitle) + '"' : '') + '>' + ICONS.open + '<span>Pindah Workspace</span></button>';
+          detailCardOpsEls.forEach(function (el) { el.innerHTML = opsHtml; });
+          var opsReason = state.offline
+            ? 'Dinonaktifkan saat offline.'
+            : (archived
+              ? 'Pulihkan kartu terlebih dahulu untuk menduplikasi atau memindahkannya.'
+              : (singleWs ? 'Tambahkan workspace lain untuk memindahkan kartu.' : ''));
+          detailCardOpsReasonEls.forEach(function (el) {
+            if (opsReason) {
+              el.hidden = false;
+              el.innerHTML = ICONS.lock + '<span>' + escapeHtml(opsReason) + '</span>';
+            } else {
+              el.hidden = true;
+              el.innerHTML = '';
+            }
+          });
+        }
         if (detailActionsEls.length) {
           var archiveBtn = task.archived_at
             ? '<button type="button" class="btn-restore" data-detail-restore>Pulihkan</button>'
@@ -9146,11 +10442,110 @@
         renderDetailMeta(task);
       }
 
+      function renderTransferDialog(task) {
+        var box = document.querySelector('[data-transfer-dialog]');
+        if (!box || !task) { return; }
+        var ws = workspaceById(task.workspace_id);
+        var col = columnById(task.column_id);
+        var targets = workspaces.filter(function (w) { return w.id !== task.workspace_id; });
+        var targetWs = targets[0] || null;
+        var targetCols = targetWs ? columnsOfWorkspace(targetWs.id) : [];
+        var targetCol = targetCols.filter(function (c) { return c.name === 'Berjalan'; })[0] || targetCols.filter(function (c) { return !c.is_done; })[0] || targetCols[0] || null;
+        var wsOptions = targets.map(function (w) {
+          return '<option value="' + w.id + '"' + (targetWs && w.id === targetWs.id ? ' selected' : '') + '>' + escapeHtml(w.name) + '</option>';
+        }).join('');
+        var colOptions = targetCols.map(function (c) {
+          return '<option value="' + c.id + '"' + (targetCol && c.id === targetCol.id ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+        }).join('');
+        box.innerHTML =
+          '<div class="settings-head-row">' +
+            '<h2 class="modal-title" id="transfer-title">Pindah ke Workspace Lain</h2>' +
+            '<button type="button" class="modal-close" data-transfer-cancel aria-label="Tutup pindah workspace">' + ICONS.x + '</button>' +
+          '</div>' +
+          '<div class="transfer-source-box">' +
+            '<span class="transfer-source-title">' + escapeHtml(task.title) + '</span>' +
+            '<span class="transfer-source-meta">Asal: ' + escapeHtml(ws ? ws.name : 'Workspace') + ' / ' + escapeHtml(col ? col.name : 'Tanpa kolom') + '</span>' +
+          '</div>' +
+          '<div class="field"><label for="transfer-ws">Workspace tujuan</label><select class="select" id="transfer-ws" data-transfer-ws>' + wsOptions + '</select></div>' +
+          '<div class="field"><label for="transfer-col">Kolom tujuan</label><select class="select" id="transfer-col" data-transfer-col>' + colOptions + '</select></div>' +
+          '<div class="transfer-warning-box">' + ICONS.alert + '<span><span class="transfer-warning-title">Perhatian: label dan custom field dilepas</span>Label dan nilai custom field dari workspace asal akan dilepas/dihapus saat kartu dipindahkan. Deskripsi, checklist, tanggal, prioritas, dan lampiran link tetap dipertahankan.</span></div>' +
+          '<p class="inline-error" data-transfer-error role="alert" hidden></p>' +
+          '<div class="transfer-actions">' +
+            '<button type="button" class="btn-secondary" data-transfer-cancel>Batal</button>' +
+            '<button type="button" class="btn-primary" data-transfer-confirm>Pindah Kartu</button>' +
+          '</div>';
+        var confirmBtn = box.querySelector('[data-transfer-confirm]');
+        if (confirmBtn && state.offline) {
+          confirmBtn.disabled = true;
+          confirmBtn.title = 'Dinonaktifkan saat offline.';
+        }
+      }
+
+      function openTransferDialog(task) {
+        if (!task) { return; }
+        state.transferOpen = true;
+        detailOverlay.classList.add('has-transfer');
+        renderTransferDialog(task);
+        var box = document.querySelector('[data-transfer-dialog]');
+        if (box) { box.hidden = false; }
+        renderDetailMeta(task);
+        syncChrome();
+      }
+
+      function closeTransferDialog() {
+        state.transferOpen = false;
+        var box = document.querySelector('[data-transfer-dialog]');
+        if (box) { box.hidden = true; }
+        if (detailOverlay) { detailOverlay.classList.remove('has-transfer'); }
+        var task = currentDetailTask();
+        if (task) { renderDetailMeta(task); }
+        syncChrome();
+      }
+
+      function renderArchiveDoneDialog(columnId) {
+        var box = document.querySelector('[data-archive-done-dialog]');
+        if (!box) { return; }
+        var col = columnById(columnId);
+        var colName = col ? col.name : 'Selesai';
+        var previewTasks = tasks.filter(function (task) {
+          return task.column_id === columnId && !task.archived_at;
+        }).slice().sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
+        var count = previewTasks.length;
+        var items = previewTasks.slice(0, 3).map(function (task) {
+          return '<li>' + escapeHtml(task.title) + '</li>';
+        }).join('');
+        box.innerHTML =
+          '<h2 class="modal-title" id="archive-done-title">Arsipkan semua kartu selesai?</h2>' +
+          '<p class="confirm-question" id="archive-done-question">Arsipkan ' + count + ' kartu aktif di kolom ' + escapeHtml(colName) + '?</p>' +
+          '<p class="confirm-note">Kartu yang diarsipkan masih dapat dipulihkan dari Arsip kapan saja.</p>' +
+          (items ? '<ul class="confirm-preview-list">' + items + '</ul>' : '') +
+          '<div class="confirm-actions">' +
+            '<button type="button" class="btn-secondary" data-archive-done-cancel>Batal</button>' +
+            '<button type="button" class="btn-primary" data-archive-done-confirm' + (state.offline ? ' disabled title="Arsip massal dinonaktifkan saat offline."' : '') + '>Arsipkan Semua</button>' +
+          '</div>';
+        state.archiveDone = { columnId: columnId, count: count };
+      }
+
+      function openArchiveDoneDialog(columnId) {
+        renderArchiveDoneDialog(columnId);
+        if (archiveDoneOverlay) { archiveDoneOverlay.hidden = false; }
+        syncChrome();
+      }
+
+      function closeArchiveDoneDialog() {
+        if (archiveDoneOverlay) { archiveDoneOverlay.hidden = true; }
+        syncChrome();
+      }
+
       function openDetail(id) {
         var task = tasks.find(function (item) { return item.id === id; });
         if (!task) { return; }
         closeAllOverlays();
         state.detailTaskId = task.id;
+        state.transferOpen = false;
+        detailOverlay.classList.remove('has-transfer');
+        var transferBox = document.querySelector('[data-transfer-dialog]');
+        if (transferBox) { transferBox.hidden = true; }
         renderDetail(task);
         detailOverlay.hidden = false;
         autoGrowDetailTitle();
@@ -9833,7 +11228,7 @@
           state.editingFieldId = null;
           state.templateForm = null;
           renderSettings();
-          setPreviewActive(state.settingsTab === 'templates' ? 'templates' : (state.settingsTab === 'custom-fields' ? 'custom-fields' : 'columns'));
+          setPreviewActive(state.settingsTab === 'templates' ? 'templates' : (state.settingsTab === 'custom-fields' ? 'custom-fields' : (state.settingsTab === 'notifications' ? 'notifications' : 'columns')));
           return;
         }
 
@@ -9841,13 +11236,138 @@
         if (viewSwitch) {
           var targetView = viewSwitch.getAttribute('data-view-switch');
           closeAllOverlays();
-          state.view = targetView === 'calendar' ? 'calendar' : 'board';
+          state.view = targetView === 'calendar' ? 'calendar' : (targetView === 'today' ? 'today' : 'board');
           if (state.view === 'calendar') {
             state.calMonth = todayWIB.slice(0, 7);
             state.calSelectedDate = todayWIB;
           }
           renderAll();
-          setPreviewActive(state.view === 'calendar' ? 'calendar' : 'board');
+          setPreviewActive(state.view === 'calendar' ? 'calendar' : (state.view === 'today' ? 'today' : 'board'));
+          return;
+        }
+
+        var todayOpen = event.target.closest('[data-today-open]');
+        if (todayOpen) {
+          openDetail(Number(todayOpen.getAttribute('data-today-open')));
+          return;
+        }
+
+        var markDoneBtn = event.target.closest('[data-mark-done]');
+        if (markDoneBtn) {
+          var markTask = tasks.find(function (item) { return item.id === Number(markDoneBtn.getAttribute('data-mark-done')); });
+          var doneColId = Number(markDoneBtn.getAttribute('data-done-column'));
+          if (markTask && doneColId) {
+            markTask.column_id = doneColId;
+            renderAll();
+            showToast('Kartu dipindahkan ke kolom selesai.');
+          }
+          return;
+        }
+
+        var todayBoardBtn = event.target.closest('[data-today-open-board]');
+        if (todayBoardBtn) {
+          closeAllOverlays();
+          state.view = 'board';
+          renderAll();
+          setPreviewActive('board');
+          return;
+        }
+
+        var todayWsSelect = event.target.closest('[data-today-ws-filter]');
+        if (todayWsSelect) {
+          state.todayWorkspaceFilter = todayWsSelect.value;
+          renderTodayView();
+          return;
+        }
+
+        var archiveAllBtn = event.target.closest('[data-archive-all]');
+        if (archiveAllBtn) {
+          openArchiveDoneDialog(Number(archiveAllBtn.getAttribute('data-archive-all')));
+          return;
+        }
+
+        if (event.target.closest('[data-archive-done-cancel]')) {
+          closeArchiveDoneDialog();
+          return;
+        }
+
+        if (event.target.closest('[data-archive-done-confirm]')) {
+          var archColId = state.archiveDone.columnId;
+          var archCount = 0;
+          tasks.forEach(function (task) {
+            if (task.column_id === archColId && !task.archived_at) {
+              task.archived_at = todayWIB + 'T09:00:00+07:00';
+              archCount += 1;
+            }
+          });
+          closeArchiveDoneDialog();
+          renderAll();
+          var archCol = columnById(archColId);
+          if (archCount > 0) {
+            showToast(archCount + ' kartu dari kolom ' + (archCol ? archCol.name : 'Selesai') + ' dipindahkan ke Arsip.');
+          }
+          return;
+        }
+
+        var detailDupBtn = event.target.closest('[data-detail-duplicate]');
+        if (detailDupBtn) {
+          var dupTask = currentDetailTask();
+          if (dupTask && !dupTask.archived_at && !state.offline) {
+            var maxId = tasks.reduce(function (m, t) { return Math.max(m, t.id); }, 0);
+            var clone = JSON.parse(JSON.stringify(dupTask));
+            clone.id = maxId + 1;
+            clone.title = (dupTask.title + ' (Salinan)').slice(0, 160);
+            clone.checklist = (clone.checklist || []).map(function (item) { item.is_done = false; return item; });
+            clone.activities = [{ id: 1, kind: 'system', body: 'Kartu diduplikasi', created_at: todayWIB + ' 09.00' }];
+            tasks.push(clone);
+            renderAll();
+            renderDetail(clone);
+            state.detailTaskId = clone.id;
+            if (detailOverlay) { detailOverlay.hidden = false; }
+            showToast('Kartu diduplikasi.');
+          }
+          return;
+        }
+
+        var detailTransferBtn = event.target.closest('[data-detail-transfer]');
+        if (detailTransferBtn) {
+          var transferTask = currentDetailTask();
+          if (transferTask) {
+            if (state.transferOpen) {
+              closeTransferDialog();
+            } else {
+              openTransferDialog(transferTask);
+            }
+          }
+          return;
+        }
+
+        if (event.target.closest('[data-transfer-cancel]')) {
+          closeTransferDialog();
+          return;
+        }
+
+        if (event.target.closest('[data-transfer-confirm]')) {
+          var moveTask = currentDetailTask();
+          var twsEl = document.querySelector('[data-transfer-ws]');
+          var tcolEl = document.querySelector('[data-transfer-col]');
+          if (moveTask && twsEl && tcolEl && twsEl.value && tcolEl.value) {
+            moveTask.workspace_id = Number(twsEl.value);
+            moveTask.column_id = Number(tcolEl.value);
+            moveTask.labels = [];
+            moveTask.custom_values = {};
+            moveTask.activities = (moveTask.activities || []).concat([{ id: Date.now(), kind: 'system', body: 'Kartu dipindahkan ke workspace lain', created_at: todayWIB + ' 09.00' }]);
+            closeTransferDialog();
+            renderAll();
+            renderDetail(moveTask);
+            if (detailOverlay) { detailOverlay.hidden = false; }
+            showToast('Kartu dipindahkan ke workspace lain.');
+          }
+          return;
+        }
+
+        if (event.target.closest('[data-send-digest]')) {
+          showToast('Ringkasan terkirim.');
           return;
         }
 
@@ -10321,6 +11841,28 @@
       });
 
       document.addEventListener('change', function (event) {
+        var todayFilter = event.target.closest('[data-today-ws-filter]');
+        if (todayFilter) {
+          state.todayWorkspaceFilter = todayFilter.value;
+          renderTodayView();
+          return;
+        }
+        var transferWs = event.target.closest('[data-transfer-ws]');
+        if (transferWs) {
+          var transferTask = currentDetailTask();
+          var targetCols = columnsOfWorkspace(Number(transferWs.value));
+          var colSel = document.querySelector('[data-transfer-col]');
+          if (colSel) {
+            colSel.innerHTML = targetCols.map(function (c) {
+              return '<option value="' + c.id + '"' + (!c.is_done ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+            }).join('');
+          }
+          return;
+        }
+        var transferCol = event.target.closest('[data-transfer-col]');
+        if (transferCol) {
+          return;
+        }
         var statusSelect = event.target.closest('[data-detail-status]');
         if (statusSelect) { handleDetailStatusChange(); return; }
         var prioritySelect = event.target.closest('[data-detail-priority]');
@@ -10552,6 +12094,28 @@
         } else if (view === 'labels') {
           renderAll();
           openLabels();
+        } else if (view === 'today') {
+          state.view = 'today';
+          renderAll();
+          setPreviewActive('today');
+        } else if (view === 'archive-done') {
+          state.view = 'board';
+          renderAll();
+          openArchiveDoneDialog(104);
+          window.setTimeout(function () { scrollBoardToColumn('Selesai'); }, 40);
+          setPreviewActive('archive-done');
+        } else if (view === 'card-actions') {
+          renderAll();
+          openDetail(3);
+          var actionTask = currentDetailTask();
+          if (actionTask) {
+            openTransferDialog(actionTask);
+          }
+          setPreviewActive('card-actions');
+        } else if (view === 'notifications') {
+          renderAll();
+          openSettings('notifications');
+          setPreviewActive('notifications');
         } else {
           renderAll();
           setPreviewActive('board');
@@ -10571,6 +12135,35 @@
       state.calSelectedDate = todayWIB;
 
       var initialView = params.get('view') || 'board';
+      if (initialView === 'today') {
+        var todayStateParam = params.get('todayState');
+        if (todayStateParam === 'empty' || todayStateParam === 'partial') {
+          state.todayState = todayStateParam;
+        }
+        if (params.get('offline') === '1') {
+          state.offline = true;
+        }
+        document.body.setAttribute('data-scenario', state.offline ? 'today-offline' : (state.todayState === 'empty' ? 'today-empty' : (state.todayState === 'partial' ? 'today-partial' : 'today')));
+      } else if (initialView === 'notifications') {
+        state.notifState = params.get('notif') === 'unconfigured' ? 'unconfigured' : 'active';
+        document.body.setAttribute('data-scenario', state.notifState === 'unconfigured' ? 'notifications-unconfigured' : 'notifications');
+      } else if (initialView === 'archive-done') {
+        if (params.get('doneState') === 'empty') {
+          tasks = tasks.filter(function (task) { return !(task.column_id === 104 && !task.archived_at); });
+          document.body.setAttribute('data-scenario', 'archive-done-empty');
+        } else {
+          document.body.setAttribute('data-scenario', 'archive-done');
+        }
+      } else if (initialView === 'card-actions') {
+        if (params.get('transferState') === 'single-ws') {
+          state.singleWorkspace = true;
+          document.body.setAttribute('data-scenario', 'card-actions-single-ws');
+        } else {
+          document.body.setAttribute('data-scenario', 'card-actions');
+        }
+      } else {
+        document.body.setAttribute('data-scenario', initialView);
+      }
       var wsParam = params.get('workspace');
       if (wsParam && initialView === 'board') {
         var initialWs = findWorkspaceByParam(wsParam);
